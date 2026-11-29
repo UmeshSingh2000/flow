@@ -2,10 +2,11 @@
 
 **Document type:** Product Requirements / Initial Software Requirements Specification  
 **Product:** Flow  
-**Version:** 1.0 (Initial Web MVP)  
-**Status:** Draft baseline
-**Primary release:** Offline-first web application
-**Supported platform:** Visual Studio Code webview extension
+**Scope:** Current product requirements
+
+**Editor platforms:** Browser and Visual Studio Code webview
+
+**Public website:** Product introduction, documentation, and browser editor
 
 ---
 
@@ -35,13 +36,13 @@ Provide one clear visual place where developers can manually build and maintain 
 6. Let a user document each node with useful descriptive information.
 7. Save all changes locally and automatically.
 8. Allow users to back up, export, and restore their project data.
-9. Keep the core domain logic and data format reusable by a future VS Code extension.
+9. Keep the core domain logic and data format shared by the browser editor and VS Code extension.
 
 ## 4. Non-goals for the first release
 
 The initial web MVP will not include:
 
-- AI-generated documentation or code analysis. (Optional AI summary and chat are covered by §7.12.)
+- AI-generated documentation or code analysis. (Optional AI summary and chat are covered by §7.18.)
 - Cloud storage, account registration, or cloud synchronization.
 - Real-time multi-user collaboration, simultaneous editing, comments, or permissions.
   Read-only sharing over the local network is defined separately in §7.11.
@@ -172,7 +173,7 @@ The initial desktop editor should contain three primary areas:
 ### 7.8 Local persistence and data portability
 
 - **FR-DATA-01 — MUST:** Project data must be stored on the user's device; a remote server must not be required for core functionality.
-- **FR-DATA-02 — MUST:** The web implementation must use a local SQLite-based persistence approach where supported, such as SQLite compiled to WebAssembly with browser-managed persistent storage (for example, OPFS).
+- **FR-DATA-02 — MUST:** The browser editor and VS Code webview must persist projects in IndexedDB and visibly report when only temporary memory storage is available.
 - **FR-DATA-03 — MUST:** Changes must be persisted automatically without requiring a manual Save button for every edit.
 - **FR-DATA-04 — MUST:** The user must be able to export a project or workspace backup to a portable file.
 - **FR-DATA-05 — MUST:** The user must be able to import a previously exported backup.
@@ -181,13 +182,13 @@ The initial desktop editor should contain three primary areas:
 - **FR-DATA-08 — SHOULD:** The application should show a storage or save status indicator, including warnings when persistent storage is unavailable or has been denied.
 - **FR-DATA-09 — MUST:** The data layer must be abstracted so that the web storage implementation can later be replaced or complemented by native SQLite in the VS Code extension.
 
-**Browser storage limitation:** A browser application generally cannot silently write a database file to an arbitrary folder on the user's computer. The MVP should use browser-managed local persistent storage and provide an explicit export action to create a portable `.sqlite` backup where supported. The UI must clearly explain this behavior. The later VS Code extension can store a database directly in a workspace or extension-managed local location, subject to user permission.
+**Portability:** Browser and VS Code projects live in separate local stores. Users can transfer projects using versioned JSON backups. Schema v5 includes optional source-review baselines; older backups can be imported without them.
 
 ### 7.9 Offline operation
 
 - **FR-OFF-01 — MUST:** After the initial app assets are available locally, the user must be able to open and use the core editor without an internet connection.
 - **FR-OFF-02 — MUST:** Creating, editing, connecting, moving, and deleting nodes must work offline.
-- **FR-OFF-03 — MUST:** Reading and editing locally stored projects must not call a remote API. The only permitted exception is the user-initiated AI request in §7.12.
+- **FR-OFF-03 — MUST:** Reading and editing locally stored projects must not call a remote API. The only permitted exception is the user-initiated AI request in §7.18.
 - **FR-OFF-04 — SHOULD:** The web app should be installable as a Progressive Web App (PWA) where supported.
 - **FR-OFF-05 — MUST:** The interface must not present offline operation as dependent on an online account or service.
 
@@ -272,13 +273,41 @@ Acceptance criteria:
 - [ ] Clipboard and panel failures are surfaced clearly.
 - [ ] Existing CLI, MCP, sharing, and editor behavior remain unaffected.
 
-### Documentation freshness in VS Code
+### 7.14 Documentation freshness in VS Code
 
 For the workspace-linked project, compare each node’s provenance files against
 their hashes at creation or explicit review. Surface changes and missing files in
 the tree, canvas, and properties. Allow users to recheck saved files, repair a
 source path, and accept a new baseline only after all linked files are readable.
 Existing nodes without a baseline remain unreviewed until the user reviews them.
+
+### 7.15 Focus and change impact
+
+- **FR-FOCUS-01 — MUST:** Starting at the selected node, follow hierarchy children and outgoing explicit connections recursively. Keep reachable nodes visible at normal contrast, dim unrelated nodes and edges, and handle cycles. Changing selection shifts focus.
+- **FR-IMPACT-01 — MUST:** Show directly connected nodes in either direction using explicit connections. Preserve source, target, and relationship labels. Offer a second-degree view and a control to fit affected nodes. List related source files and allow opening them in the linked VS Code workspace.
+
+### 7.16 Local documentation history (VS Code)
+
+- **FR-HIST-01 — MUST:** After a successful database save, record changed project snapshots in a per-project Git repository under Flow’s application-data directory outside the source workspace. Skip duplicate snapshots, preserve history after deletion, and warn if Git fails. No remote or push is required.
+- **FR-HIST-02 — MUST:** The History dialog must show a revision timeline with timestamps and locally generated change descriptions. Existing generic commit titles must be explainable from snapshots without rewriting the commits.
+- **FR-HIST-03 — MUST:** Selecting a revision must preview its differences from the current project. An explicit restore preserves the current version and applies the chosen whole-project snapshot as a new checkpoint.
+
+### 7.17 Public website and browser editor
+
+- **FR-WEB-01 — MUST:** Serve the product introduction at `/`, first-party guides at `/docs/`, and the working editor at `/app/`. Installation links must lead to Flow’s VS Code Marketplace listing.
+- **FR-WEB-02 — MUST:** Visitors can launch the compact editor on demand or open the full editor. Both use the shared editor and browser-local storage. The extension build must continue to open the editor directly.
+- **FR-WEB-03 — MUST:** Provide interactive examples of source review and the four project views, explain the Claude Code skill and MCP tools, and link to setup instructions. Website animations must respect reduced-motion preferences.
+
+### 7.18 Optional AI assistant (TokenHarbor)
+
+- **FR-AI-01 — MUST:** AI features are optional. Core editing must work without an API key, and the app must not call an AI service unless the user has saved a key and started a request.
+- **FR-AI-02 — MUST:** The user saves a TokenHarbor API key in the Settings menu. The key and model are stored only on the device, never in project data, backup exports, or share snapshots.
+- **FR-AI-03 — MUST:** The node panel offers a summary and a chat about the selected node. Each request sends only that node's text, its path, its immediate children and connections, and its documentation, capped in size.
+- **FR-AI-04 — MUST:** Nothing is sent when a node is merely selected or edited. A request starts only when the user clicks Summarize or sends a chat message.
+- **FR-AI-05 — MUST:** AI errors (missing key, rejected key, rate limit, network failure) are shown to the user and never change project data.
+- **FR-AI-06 — SHOULD:** Replies stream into the panel and can be stopped.
+
+The requests use the `openai` SDK pointed at TokenHarbor's OpenAI-compatible API (`https://tokenharbor.ai/v1`).
 
 ## 8. Suggested initial node types
 
@@ -387,14 +416,14 @@ These are implementation recommendations rather than mandatory product behavior:
 - **Build tooling:** Vite or an equivalent modern frontend build tool.
 - **Graph canvas:** React Flow (`@xyflow/react`) or an equivalent node-based graph library.
 - **Styling:** A consistent component system with CSS variables or a utility CSS framework.
-- **Local database:** SQLite compiled to WebAssembly with OPFS-backed persistence where supported by the target browsers.
+- **Local database:** IndexedDB with a visible in-memory fallback.
 - **Offline delivery:** PWA manifest and service worker to cache the app shell and static assets.
 - **State management:** A small predictable state layer; keep graph domain operations in framework-independent modules.
-- **Future VS Code integration:** VS Code extension host plus a webview that can reuse the React editor and shared packages.
+- **VS Code integration:** VS Code extension host plus a webview that can reuse the React editor and shared packages.
 
-The team should verify browser support and storage behavior for the chosen SQLite-WASM/OPFS implementation before committing to it. A fallback strategy must be documented for browsers that do not support the chosen persistent storage mode.
+Verify IndexedDB save and reload behavior in supported browsers, including the visible fallback when storage is unavailable.
 
-## 13. Architecture requirements for a future VS Code extension
+## 13. VS Code extension architecture
 
 The VS Code extension is now implemented. These requirements keep the web app and shared core portable so the extension and future hosts reuse them rather than fork them.
 
@@ -427,12 +456,16 @@ The initial release is acceptable when all of the following can be demonstrated:
 12. Core editing works with the network disconnected after the app has been loaded and cached.
 13. A user can export a project backup and import it again without losing its hierarchy, details, node positions, or connections.
 14. The application clearly reports storage, import, or data-validation errors.
-15. No project documentation is sent to a remote server during normal MVP usage, except for an AI summary or chat request the user explicitly starts (§7.12).
+15. No project documentation is sent to a remote server during normal MVP usage, except for an AI summary or chat request the user explicitly starts (§7.18).
 16. Opening Flow in a workspace selects the project linked to that workspace, creating and linking one on first use without writing to the repository.
 17. A terminal CLI can read the project and apply a validated, atomic, idempotent documentation plan; re-running the same plan does not duplicate nodes.
 18. An MCP client can discover and call the Flow status/list/get/apply tools over stdio.
 19. A user can install the terminal CLI and Claude integration from inside the extension, without cloning the repository or writing into the workspace.
 20. A user can run one setup command that installs the CLI and Claude integration, registers MCP when Claude Code is available, and links the current workspace.
+21. A visitor can launch the editor inline or at `/app/`, save a node, and reopen it in the same browser. The VS Code extension still opens the editor directly.
+22. Given a connection from Checkout to Payments, focusing Payments excludes an incoming-only caller; Show impact on Payments includes Checkout.
+23. After a linked file changes, its reviewed node is flagged until its saved contents match the baseline or the user reviews it again.
+24. Given two saved revisions, the user can preview and restore the older one in History and still find the newer one afterward.
 
 ## 15. Suggested implementation milestones
 
@@ -458,7 +491,7 @@ The initial release is acceptable when all of the following can be demonstrated:
 ### Milestone 4 — Documentation and local persistence
 
 - Add node documentation fields.
-- Implement SQLite-based local persistence.
+- Implement IndexedDB persistence.
 - Add schema versioning and migrations.
 - Add backup export and import.
 
@@ -469,22 +502,11 @@ The initial release is acceptable when all of the following can be demonstrated:
 - Add storage status, empty states, validation, and error handling.
 - Test performance with representative project sizes.
 
-### Future milestone — VS Code extension
+### Implemented milestone — VS Code extension
 
 - Reuse shared core, data models, graph logic, and editor UI where practical.
 - Implement VS Code workspace integration and extension-specific storage.
 - Support import/export compatibility with the web app.
-
-### 7.12 Optional AI assistant (TokenHarbor)
-
-- **FR-AI-01 — MUST:** AI features are optional. Core editing must work without an API key, and the app must not call an AI service unless the user has saved a key and started a request.
-- **FR-AI-02 — MUST:** The user saves a TokenHarbor API key in the Settings menu. The key and model are stored only on the device, never in project data, backup exports, or share snapshots.
-- **FR-AI-03 — MUST:** The node panel offers a summary and a chat about the selected node. Each request sends only that node's text, its path, its immediate children and connections, and its documentation, capped in size.
-- **FR-AI-04 — MUST:** Nothing is sent when a node is merely selected or edited. A request starts only when the user clicks Summarize or sends a chat message.
-- **FR-AI-05 — MUST:** AI errors (missing key, rejected key, rate limit, network failure) are shown to the user and never change project data.
-- **FR-AI-06 — SHOULD:** Replies stream into the panel and can be stopped.
-
-The requests use the `openai` SDK pointed at TokenHarbor's OpenAI-compatible API (`https://tokenharbor.ai/v1`).
 
 ### Future milestone — AI capabilities
 
@@ -498,7 +520,7 @@ The following decisions can be made during implementation without blocking the i
 - Whether connection labels and relationship types are included in the first release or added immediately after basic connections.
 - Whether users can re-parent nodes by dragging them in the tree or only through a properties action.
 - Whether deleting a parent offers both cascade-delete and move-children options.
-- Which browsers are officially supported for persistent SQLite storage.
+- Which browsers are officially supported for persistent IndexedDB storage.
 - Whether export is per-project or for the complete workspace, or both.
 - Whether Markdown editing is needed for node descriptions in the MVP.
 
@@ -508,4 +530,4 @@ Flow's first release is successful when a developer can independently create a u
 
 ---
 
-**End of document — Flow Project Requirements v1.0**
+**End of document — Flow Project Requirements**

@@ -5,8 +5,12 @@ nodes, hierarchical parent-child relationships, and explicit connections that ca
 cross branches. The tree, canvas, and alternate views all represent the same project
 data.
 
-The public website introduces Flow. The VS Code extension opens the project
-editor, where you can create a map or import a backup.
+Open the [browser editor](https://flow-blush-two.vercel.app/app/) to create a map
+without installing anything, or launch the compact editor on the landing page.
+Both use the same editor as the VS Code extension. Browser projects stay in
+that browser’s IndexedDB. To move a map into VS Code, export and import a JSON
+backup. Install the extension for workspace source checks, local Git history,
+CLI/MCP tools, and read-only LAN sharing.
 
 [Website](https://flow-blush-two.vercel.app/) · [Documentation](https://flow-blush-two.vercel.app/docs/) · [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=UmeshSingh.flow-docs)
 
@@ -19,6 +23,10 @@ npm run dev        # http://localhost:5173
 
 Edit `website/index.html` and `website/landing.css` for the public site.
 The user guide lives in `website/docs/index.html` and is served at `/docs/`.
+The homepage includes an interactive source-review example, a Canvas/Table/Board/Docs
+view switcher, and a Claude Code skill and MCP walkthrough. GSAP animations
+respect reduced-motion preferences. The full browser editor is served at
+`/app/`; the embedded editor loads on demand.
 The website build writes to `dist/`. The extension build uses the root
 `index.html` and writes the editor to `.flow-extension/webview/`.
 
@@ -85,6 +93,19 @@ refreshed whenever the panel is open and the project changes. Open Flow once in 
 workspace to build the index initially. Quick Access is limited to the workspace
 folder linked to Flow; multi-root workspaces index only that folder.
 
+### Explore a connection
+
+Suppose Checkout calls Payments. In the browser or VS Code canvas:
+
+- Select **Checkout → Focus mode** to follow its children and outgoing links
+  through every level. Other nodes and edges fade into the background. Select
+  another node to shift focus or choose **Exit focus**.
+- Select **Payments → Show impact** to see Checkout as a caller. Impact follows
+  explicit links in either direction and shows their relationship labels. Enable
+  **Include second-degree connections** to go one step further, or choose
+  **Fit affected nodes** to frame the result. Related source paths can be opened
+  in the linked VS Code workspace.
+
 ### Documentation freshness
 
 In the linked VS Code project, open a node’s **Properties → Source files** to see
@@ -112,6 +133,11 @@ Flow backup including nodes, Markdown, connections, images and review baselines.
 Deletion records a commit and preserves earlier versions. No remote is configured
 and Flow never pushes. The live database is VS Code webview IndexedDB, managed by
 the editor. Flow versions portable snapshots outside the source workspace.
+
+Commit titles describe the saved changes, such as a node rename, an edited
+Markdown field, or a new connection. Flow derives the titles locally from the
+snapshots. Older generic save messages get descriptive titles in the history
+viewer without rewriting Git commits.
 
 Open **History** in the project header to browse revisions. Select a commit to see
 **Changes if restored**, a comparison against your current project. **Restore
