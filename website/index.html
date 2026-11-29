@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#faf9f6">
+  <meta name="description" content="Map your codebase, connect documentation to source files, and trace changes with Flow for VS Code.">
+  <title>Flow — Visual documentation for VS Code</title>
+  <link rel="stylesheet" href="./landing.css">
+</head>
+<body class="home">
+<header><a class="brand" href="./" aria-label="Flow home"><b>F</b> Flow</a>
+<nav aria-label="Main navigation"><a href="./app/">Open Flow</a><a href="#workflow">Workflow</a><a href="./docs/">Docs</a></nav></header>
+<main>
+<section class="hero">
+<div class="intro">
+<h1>A project map<br>for your codebase.</h1>
+<p class="lede">Keep the explanation next to the code. Map a feature, follow its dependencies, and see when its documentation needs a review.</p>
+<a class="cta" href="https://marketplace.visualstudio.com/items?itemName=UmeshSingh.flow-docs">Install for VS Code <span aria-hidden="true">↗</span></a> <a class="browser-link" href="./app/">Open in browser →</a>
+</div>
+<figure aria-label="Example Flow map showing how Checkout calls Payments, which depends on Auth">
+<figcaption><strong>Flow</strong><span>/</span> Checkout <small>Example project</small></figcaption>
+<div class="map"><div class="stack">
+<div class="card" data-node="0"><small>FEATURE</small><strong>Checkout</strong><code>checkout.ts</code></div>
+<div class="wire"><span>calls</span></div>
+<div class="card primary" data-node="1"><small>MODULE</small><strong>Payments</strong><code>payments.ts</code></div>
+<div class="wire"><span>depends on</span></div>
+<div class="card" data-node="2"><small>MODULE</small><strong>Auth</strong><code>session.ts</code></div>
+</div></div>
+<div class="inspector" aria-live="polite"><small>Selected node</small><p id="node-detail">Payments authorizes the charge and checks the active session.</p></div>
+</figure>
+</section>
+<section class="browser-demo" aria-labelledby="browser-title">
+<h2 id="browser-title">Your workspace</h2>
+<p>Create a node, write its documentation, and connect it to another node. Your map is saved in this browser.</p>
+<details id="live-editor"><summary>Launch compact editor</summary><div class="editor-frame"></div></details>
+<a class="browser-link" href="./app/">Open full-page editor →</a>
+</section>
+<section class="workflow" id="workflow">
+<div class="section-copy"><h2>Review a source change</h2><p>A payment rule changed. Try the three steps a developer would take to bring the project map up to date.</p>
+<div class="steps" aria-label="Demo steps"><button data-step="0" aria-pressed="true">Inspect the change</button><button data-step="1" aria-pressed="false">Trace the impact</button><button data-step="2" aria-pressed="false">Review the docs</button></div></div>
+<div class="demo" aria-live="polite"><div class="demo-bar"><span>Checkout / Payments</span><b id="demo-status">Needs review</b></div><h3 id="demo-title">The source has changed.</h3><p id="demo-copy">Flow flags the Payments node when its linked file differs from the version you last reviewed.</p><pre id="demo-code">payments.ts     Changed
+session.ts      Unchanged</pre></div>
+</section>
+<section class="view-gallery" id="views" aria-labelledby="view-heading">
+<h2 id="view-heading">Project views</h2>
+<div class="view-window">
+<div class="view-controls" role="group" aria-label="Choose an example view">
+<button aria-controls="sample-canvas" aria-pressed="true">Canvas</button><button aria-controls="sample-table" aria-pressed="false">Table</button><button aria-controls="sample-board" aria-pressed="false">Board</button><button aria-controls="sample-docs" aria-pressed="false">Docs</button>
+</div>
+<div id="sample-canvas" class="view-page"><h3>Where does a charge go?</h3><p>Follow a request from the feature that starts it to the module that checks the session.</p><div class="sample-path"><b>Checkout</b><span>calls →</span><b>Payments</b><span>depends on →</span><b>Auth</b></div></div>
+<div id="sample-table" class="view-page" hidden><h3>What lives in this feature?</h3><p>Scan the same nodes as rows when you want to read across their descriptions.</p><table><thead><tr><th>Node</th><th>Type</th><th>Description</th></tr></thead><tbody><tr><td>Checkout</td><td>Feature</td><td>Submit an order</td></tr><tr><td>Payments</td><td>Module</td><td>Authorize a charge</td></tr><tr><td>Auth</td><td>Module</td><td>Validate a session</td></tr></tbody></table></div>
+<div id="sample-board" class="view-page" hidden><h3>Which pieces are modules?</h3><p>Group the map by node type to distinguish the user-facing feature from its implementation.</p><div class="sample-board"><div><small>FEATURE</small><b>Checkout</b></div><div><small>MODULE</small><b>Payments</b><b>Auth</b></div></div></div>
+<div id="sample-docs" class="view-page" hidden><h3>What happens when a charge fails?</h3><p>Read the explanation attached to Payments alongside the rest of the project documentation.</p><blockquote><strong>Payments / Failure behavior</strong><br>If authorization fails, leave the order unpaid. Keep the cart intact so the customer can choose another payment method.</blockquote></div>
+</div></section>
+<section class="claude-feature" id="claude" aria-labelledby="claude-title">
+<div><h2 id="claude-title">Use Flow with Claude Code</h2>
+<p>The Flow skill teaches Claude how to document a codebase as nodes and connections. The Model Context Protocol (MCP) server gives Claude tools to read your existing map and propose edits to the project linked to your workspace.</p>
+<a href="./docs/#claude">Set up Claude Code with Flow →</a></div>
+<div class="claude-example"><small>Example prompt</small>
+<blockquote>“Read the Checkout node and check how it uses Payments. Preview an update to the map with the files you used. Wait for me to review it before applying.”</blockquote>
+<p><code>flow_get_node</code> reads the current documentation. <code>flow_apply_plan</code> previews the proposed changes by default. Ask Claude to apply the plan when it looks right.</p></div>
+</section>
+<section class="revision-story" aria-labelledby="revisions"><div><h2 id="revisions">Documentation history</h2><p>A teammate remembers that Checkout used to handle declined cards differently. Open History and compare the earlier explanation with today’s map before deciding whether to restore it.</p><a href="./docs/#history">Read the recovery guide →</a></div>
+<div class="sample-log"><small>Checkout / History</small><ol><li><strong>Edit “Payments” failure behavior</strong><p>Keep the cart when a payment is declined.</p></li><li><strong>Connect Checkout → Payments</strong><p>Record which module authorizes the order.</p></li><li><strong>Add node “Checkout”</strong><p>Describe where order submission begins.</p></li></ol></div></section>
+</main><footer><span>Flow for VS Code</span><a href="./docs/#share">Sharing</a><a href="./docs/#terminal">CLI reference</a><a href="./docs/">Documentation →</a></footer>
+<script type="module" src="./landing.js"></script>
+</body></html>

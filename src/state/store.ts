@@ -62,6 +62,7 @@ const THEME_KEY = 'flow-theme';
  * plain web app.
  */
 export interface ThemeBootstrap {
+  supportsDocumentHistory?: boolean;
   theme: Theme | null;
   hostTheme: Theme;
   /** Set when activation refreshed the stable CLI copy to a new version. */
@@ -332,6 +333,7 @@ export interface FlowStore {
   openImageViewer(nodeId: string, imageId: string): void;
   closeImageViewer(): void;
 
+  restoreRevision(project: Project): void;
   exportBackup(scope: 'project' | 'workspace'): void;
   importBackup(
     text: string,
@@ -771,6 +773,13 @@ export const useFlowStore = create<FlowStore>()((set, get) => {
         showToast(error instanceof Error ? error.message : 'Could not add node.', 'error');
         return null;
       }
+    },
+
+    restoreRevision(project) {
+      if (active()?.id !== project.id) return;
+      set({ selectedNodeId: null, selectedConnectionId: null, expandedIds: allNodesExpanded([project]),
+        markdownEditorNodeId: null, imageViewer: null, dialog: null, connectionMenu: null });
+      apply({ ...project, updatedAt: now() });
     },
 
     updateNode(id, patch) {

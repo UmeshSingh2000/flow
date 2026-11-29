@@ -35,3 +35,5 @@ export {
   findAiModel,
   isAvailableAiModel,
 } from '../../src/core/aiModels';
+export { fileStatus, reviewStatus } from '../../src/core/freshness';
+export { buildBackup, validateBackup } from '../../src/core/validation';

@@ -130,6 +130,8 @@ export interface FlowNode {
   externalKey?: string;
   /** Where generated documentation came from, when it was not hand-written. */
   provenance?: NodeProvenance;
+  /** Hashes of linked files when the documentation was created or last reviewed. */
+  sourceBaseline?: Record<string, string>;
   createdAt: string;
   updatedAt: string;
 }

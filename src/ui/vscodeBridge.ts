@@ -1,3 +1,4 @@
+import { observeDocumentHistory } from '../storage/indexeddb';
 import { fetchTokenHarborUsage } from '../ai/tokenHarbor';
 import {
   AiUsageError,
@@ -451,6 +452,55 @@ function snapshotResult(payload: Record<string, unknown>) {
   };
 }
 
+/** Read only the saved bytes of distinct files, in bounded host requests. */
+export async function readSourceHashes(projectId: string, files: string[]) {
+  const api = getVsCodeApi();
+  if (!api) throw new Error('Source checks require VS Code.');
+  const paths = [...new Set(files)];
+  const hashes = new Map<string, string>();
+  for (let start = 0; start < paths.length; start += 100) {
+    const batch = paths.slice(start, start + 100);
+    const requestId = crypto.randomUUID();
+    await new Promise<void>((resolve, reject) => {
+      const unsubscribe = subscribeHostMessages((message) => {
+        if (message.type !== 'flow:sourceHashesResult' || message.requestId !== requestId) return;
+        clearTimeout(timer);
+        unsubscribe();
+        if (!Array.isArray(message.entries)) {
+          reject(new Error(String(message.error || 'Source check failed.')));
+          return;
+        }
+        for (const [path, hash] of message.entries) hashes.set(path, hash);
+        resolve();
+      });
+      const timer = setTimeout(() => {
+        unsubscribe();
+        reject(new Error('Source check timed out. Try checking again.'));
+      }, 30000);
+      api.postMessage({ type: 'flow:sourceHashes', projectId, requestId, files: batch });
+    });
+  }
+  return hashes;
+}
+
+async function captureCreatedBaselines(projectId: string, ids: Set<string>) {
+  const state = useFlowStore.getState();
+  if (state.workspaceProjectId !== projectId) return;
+  const nodes = projectFor(projectId)?.nodes.filter(node =>
+    ids.has(node.id) && node.provenance?.sourceFiles.length) ?? [];
+  const hashes = await readSourceHashes(projectId, nodes.flatMap(node => node.provenance!.sourceFiles));
+  for (const node of nodes) {
+    const current = useFlowStore.getState();
+    if (current.activeProjectId !== projectId || current.workspaceProjectId !== projectId) return;
+    const latest = projectFor(projectId)?.nodes.find(candidate => candidate.id === node.id);
+    if (latest?.provenance !== node.provenance || latest?.sourceBaseline) continue;
+    const entries = node.provenance!.sourceFiles.map(file => [file, hashes.get(file)]);
+    if (entries.every(([, hash]) => hash && /^[0-9a-f]{64}$/.test(hash))) {
+      current.updateNode(node.id, { sourceBaseline: Object.fromEntries(entries) });
+    }
+  }
+}
+
 async function applyResult(payload: Record<string, unknown>) {
   const store = useFlowStore.getState();
   const result = store.applyExternalPlan({
@@ -463,6 +513,11 @@ async function applyResult(payload: Record<string, unknown>) {
 
   let persisted = true;
   if (result.ok && !result.dryRun) {
+    if (result.projectId && result.createdNodes.length) {
+      // Baselines are optional. File I/O must not delay the atomic plan response.
+      void captureCreatedBaselines(result.projectId, new Set(result.createdNodes.map(n => n.nodeId)))
+        .catch(() => { /* The node remains explicitly unreviewed. */ });
+    }
     await flushStorage();
     persisted = useFlowStore.getState().saveState === 'saved';
   }
@@ -506,6 +561,11 @@ function quickAccessPayload(project: Project) {
 export function initCommandBridge(): void {
   const api = getVsCodeApi();
   if (!api) return;
+
+  observeDocumentHistory((id, project, seed) => {
+    const backup = project ? { ...buildBackup([project]), exportedAt: project.updatedAt } : null;
+    api.postMessage({ type: 'flow:documentHistory', id, backup, seed });
+  });
 
   let commandsReadyPosted = false;
   let lastWorkspaceProjectId: string | null = null;

@@ -32,6 +32,9 @@ function isValidTheme(theme) {
   return theme === 'light' || theme === 'dark';
 }
 
+const { createDocumentHistory, historyDirectory, readHistory } = require('./documentHistory.cjs');
+const { sourceHashes } = require('./sourceHashes.cjs');
+
 function errorText(error) {
   return error instanceof Error ? error.message : 'Unexpected error.';
 }
@@ -52,6 +55,8 @@ function activate(context) {
     ? path.basename(workspacePath) || 'Workspace'
     : null;
   const appDataDir = protocol.dataDir();
+  const recordHistory = createDocumentHistory(appDataDir);
+  let lastHistoryError = '';
   const workspaceKey = workspacePath ? protocol.workspaceKey(workspacePath) : null;
 
   // If the user already installed the terminal CLI, keep its stable copy in
@@ -75,6 +80,16 @@ function activate(context) {
   let quickAccessNodes = new Map();
   let quickAccessStatus = null;
 
+  if (workspaceFolder && vscode.workspace.onDidSaveTextDocument) {
+    context.subscriptions.push(vscode.workspace.onDidSaveTextDocument(document => {
+      if (!panel || vscode.workspace.getWorkspaceFolder(document.uri)?.uri.fsPath !== workspacePath) return;
+      void panel.webview.postMessage({
+        type: 'flow:sourceSaved',
+        path: vscode.workspace.asRelativePath(document.uri, false),
+      });
+    }));
+  }
+
   function makeReadyState() {
     let resolve;
     const promise = new Promise((settle) => {
@@ -97,6 +112,7 @@ function activate(context) {
     return {
       theme: isValidTheme(savedTheme) ? savedTheme : null,
       hostTheme: hostFlowTheme(),
+      supportsDocumentHistory: true,
       workspace:
         workspacePath && workspaceName
           ? {
@@ -467,6 +483,69 @@ function activate(context) {
 
     try {
       switch (message.type) {
+        case 'flow:historyRead': {
+          const { id, requestId, revision, checkpoint } = message;
+          const reply = { type: 'flow:historyReply', requestId };
+          try {
+            if (typeof id !== 'string' || !id || owner !== panel) throw new Error('Reopen Flow and select a project.');
+            if (message.preview === true) {
+              if (!revision || checkpoint?.projects?.[0]?.id !== id) throw new Error('Invalid preview request.');
+              const snapshot = await readHistory(appDataDir, id, revision);
+              const changes = require('./historySummary.cjs').describeChanges(checkpoint.projects[0], snapshot.projects[0]);
+              post({ ...reply, result: changes });
+              return;
+            }
+            if (revision !== undefined) {
+              if (checkpoint?.format !== 'flow-backup' || checkpoint.projects?.length !== 1 ||
+                  checkpoint.projects[0]?.id !== id) throw new Error('Invalid project checkpoint.');
+              if (vscode.workspace.workspaceFolders?.some(folder =>
+                protocol.isInsideWorkspace(folder.uri.fsPath, path.join(appDataDir, 'document-history'))))
+                throw new Error('History must be outside the workspace.');
+              await recordHistory(id, checkpoint);
+            }
+            post({ ...reply, result: await readHistory(appDataDir, id, revision) });
+          } catch (error) { post({ ...reply, error: errorText(error) }); }
+          return;
+        }
+
+        case 'flow:documentHistory': {
+          const { id, backup } = message;
+          if (typeof id !== 'string' || !id || (backup !== null &&
+              (backup?.format !== 'flow-backup' || backup.projects?.length !== 1 ||
+               backup.projects[0]?.id !== id))) return;
+          try {
+            const directory = path.join(appDataDir, 'document-history');
+            if (vscode.workspace.workspaceFolders?.some(folder =>
+              protocol.isInsideWorkspace(folder.uri.fsPath, directory))) {
+              throw new Error('Choose a Flow data directory outside the open workspace.');
+            }
+            await recordHistory(id, backup, message.seed === true);
+            lastHistoryError = '';
+          } catch (error) {
+            const reason = errorText(error);
+            if (reason !== lastHistoryError) {
+              lastHistoryError = reason;
+              vscode.window.showWarningMessage('Flow saved the database but could not record local Git history: ' + reason);
+            }
+          }
+          return;
+        }
+
+        case 'flow:sourceHashes': {
+          const reply = { type: 'flow:sourceHashesResult', requestId: message.requestId };
+          try {
+            if (owner !== panel || !workspacePath || !message.projectId ||
+                message.projectId !== currentLinkedProjectId()) {
+              throw new Error('The project is no longer linked to this workspace.');
+            }
+            const entries = await sourceHashes(workspacePath, message.files);
+            post({ ...reply, entries });
+          } catch (error) {
+            post({ ...reply, error: errorText(error) });
+          }
+          return;
+        }
+
         case 'flow:setTheme':
           if (isValidTheme(message.theme)) {
             await context.globalState.update(THEME_STATE_KEY, message.theme);
@@ -1082,6 +1161,19 @@ function activate(context) {
     vscode.commands.registerCommand('flow.openDocumentation', () =>
       safeCommand(openDocumentationForActiveFile),
     ),
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('flow.openDocumentHistory', () => safeCommand(async () => {
+      const id = currentLinkedProjectId();
+      const directory = id && historyDirectory(appDataDir, id);
+      if (!directory || !fs.existsSync(path.join(directory, '.git', 'HEAD'))) {
+        vscode.window.showInformationMessage('Open Flow in a linked workspace to start its local documentation history.');
+        return;
+      }
+      const uri = vscode.Uri.file(directory);
+      if (!await vscode.env.openExternal(uri)) await vscode.commands.executeCommand('revealFileInOS', uri);
+    })),
   );
 
   context.subscriptions.push(

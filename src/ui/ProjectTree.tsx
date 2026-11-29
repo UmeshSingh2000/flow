@@ -1,3 +1,4 @@
+import { ReviewBadge } from './SourceReview';
 import { useMemo } from 'react';
 import { useActiveProject, useFlowStore } from '../state/store';
 import { IconChevronRight } from './icons';
@@ -67,6 +68,7 @@ export function ProjectTree() {
             )}
             <span className={`type-dot type-dot-${node.type}`} aria-hidden />
             <span className="tree-title">{node.title}</span>
+            <ReviewBadge node={node} />
           </div>
         );
       })}

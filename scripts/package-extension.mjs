@@ -41,9 +41,6 @@ const codeCommand =
 
 run(codeCommand, ['--install-extension', vsixPath, '--force']);
 
-spawnSync(codeCommand, ['--reuse-window', '--command', 'workbench.action.reloadWindow'], {
-  stdio: 'ignore',
-  shell: process.platform === 'win32',
-});
-
 console.log(`\nFlow ${version} was packaged and installed: ${vsixPath}`);
+
+console.log('In the window where you use Flow, run Developer: Reload Window to activate the installed host.');

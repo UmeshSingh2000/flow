@@ -4312,3 +4312,46 @@ select {
   font-size: 10px;
   white-space: nowrap;
 }
+
+.review-badge {
+  font-size: 0.7rem;
+  font-weight: 600;
+  white-space: nowrap;
+  margin-inline-start: auto;
+  color: var(--text);
+}
+.review-actions { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+.source-section form label { display: grid; gap: 0.25rem; }
+
+.impact-panel {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 5;
+  display: grid;
+  gap: 8px;
+  width: min(260px, 60%);
+  max-height: 45%;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 12px;
+}
+.impact-panel ul { margin: 0; padding-inline-start: 16px; }
+
+.react-flow__node.focus-backdrop,
+.react-flow__edge.focus-backdrop {
+  opacity: 0.22;
+  filter: brightness(0.48) saturate(0.4);
+}
+
+.doc-history { color: var(--text); background: var(--panel); border: 1px solid var(--border); border-radius: 10px; width: min(500px, 90vw); max-height: 80vh; }
+.doc-history::backdrop { background: rgb(0 0 0 / 45%); }
+.doc-history ol { max-height: 42vh; overflow: auto; padding-left: 14px; list-style: none; }
+.doc-history li { position: relative; border-left: 2px solid var(--accent); padding: 0 0 12px 16px; }
+.doc-history li::before { content: ''; position: absolute; top: 8px; left: -5px; background: var(--accent); width: 8px; height: 8px; border-radius: 50%; }
+.doc-history button[aria-pressed=true] { outline: 2px solid var(--accent); }

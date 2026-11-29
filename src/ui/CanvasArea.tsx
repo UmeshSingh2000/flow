@@ -1,3 +1,7 @@
+import { DocumentHistory } from './DocumentHistory';
+import { focusedDescendants } from '../core/focus';
+import { changeImpact } from '../core/impact';
+import { isVsCodeWebview, openSourceFile } from './vscodeBridge';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Background,
@@ -278,6 +282,24 @@ export function CanvasArea() {
     });
   };
 
+  const [focusMode, setFocusMode] = useState(false);
+  useEffect(() => {
+    if (!selectedNodeId || view !== 'canvas') setFocusMode(false);
+  }, [selectedNodeId, view]);
+  useEffect(() => setFocusMode(false), [project?.id]);
+  const focused = useMemo(() => focusMode && selectedNodeId && project
+    ? focusedDescendants(project, selectedNodeId) : null, [focusMode, selectedNodeId, project]);
+  const [impactDepth, setImpactDepth] = useState(0);
+  const linkedProjectId = useFlowStore(state => state.workspaceProjectId);
+  useEffect(() => setImpactDepth(0), [project?.id, selectedNodeId, view]);
+  const impact = useMemo(() => project && selectedNodeId && impactDepth
+    ? changeImpact(project, selectedNodeId, impactDepth) : null,
+    [project, selectedNodeId, impactDepth]);
+  const titles = useMemo(() => new Map(project?.nodes.map(n => [n.id, n.title])), [project]);
+  const impactLinks = useMemo(() => new Map(project?.connections.map(link => [link.id, link])), [project]);
+  const relatedFiles = impact && project ? [...new Set(project.nodes
+    .filter(n => impact.nodes.has(n.id)).flatMap(n => n.provenance?.sourceFiles ?? []))] : [];
+
   const nodes = useMemo<FlowCanvasNode[]>(() => {
     if (!project) return [];
     return project.nodes.map((node) => ({
@@ -285,11 +307,13 @@ export function CanvasArea() {
       type: 'flow' as const,
       position: node.position,
       data: { node },
+      className: focused && !focused.has(node.id) ? 'focus-backdrop' : undefined,
+      style: impact && !impact.nodes.has(node.id) ? { opacity: 0.25 } : undefined,
       selected: selectedIds.has(node.id),
       // Node deletion is confirmed through the dialog, never by a stray key.
       deletable: false,
     }));
-  }, [project, selectedIds]);
+  }, [project, selectedIds, impact, focused]);
 
   const edges = useMemo<Edge[]>(() => {
     if (!project) return [];
@@ -318,10 +342,11 @@ export function CanvasArea() {
         targetHandle: handles.target,
         type: 'connection',
         data: { connectionId: connection.id },
+        style: impact && !impact.edges.has(connection.id) ? { opacity: 0.18 } : undefined,
         selectable: true,
         deletable: true,
         selected: isSelected,
-        className: `edge-connection${isSelected ? ' is-selected' : ''}`,
+        className: `edge-connection${focused && !(focused.has(connection.source) && focused.has(connection.target)) ? ' focus-backdrop' : ''}${isSelected ? ' is-selected' : ''}`,
         label: label || undefined,
         markerEnd: {
           type: MarkerType.ArrowClosed,
@@ -333,7 +358,7 @@ export function CanvasArea() {
     }
 
     return list;
-  }, [project, selectedConnectionId]);
+  }, [project, selectedConnectionId, impact, focused]);
 
   useEffect(() => {
     if (!project || !focusRequest) return;
@@ -405,6 +430,20 @@ export function CanvasArea() {
           <h1>{project.name}</h1>
         </div>
         <div className="canvas-header-tools">
+          {isVsCodeWebview() && <DocumentHistory key={project.id} project={project} />}
+          {view === 'canvas' && selectedNodeId && (
+            <button className="arrange-btn" aria-pressed={focusMode}
+              title="Focus the selected node, its children, and outgoing connections"
+              onClick={() => { setImpactDepth(0); setFocusMode(!focusMode); }}>
+              {focusMode ? 'Exit focus' : 'Focus mode'}
+            </button>
+          )}
+          {view === 'canvas' && selectedNodeId && (
+            <button className="arrange-btn" aria-pressed={!!impact}
+              onClick={() => { setFocusMode(false); setImpactDepth(impact ? 0 : 1); }}>
+              {impact ? 'Close impact' : 'Show impact'}
+            </button>
+          )}
           {sharing && (
             <button
               type="button"
@@ -502,6 +541,25 @@ export function CanvasArea() {
             </button>
           ))}
         </div>
+        {impact && <aside className="impact-panel" aria-label="Change impact">
+          <strong>Potentially affected · {impact.nodes.size - 1}</strong>
+          <label><input type="checkbox" checked={impactDepth === 2}
+            onChange={e => setImpactDepth(e.target.checked ? 2 : 1)} /> Include second-degree connections</label>
+          {impact.edges.size === 0 && <p>No explicit connections for this node.</p>}
+          <ul>{[...impact.edges].map(id => {
+            const link = impactLinks.get(id)!;
+            const relation = link.type ? CONNECTION_TYPE_LABELS[link.type].toLowerCase() : 'connects to';
+            return <li key={id}>{titles.get(link.source)} {relation} {titles.get(link.target)}
+              {link.label && ` (${link.label})`}</li>;
+          })}</ul>
+          {relatedFiles.length > 0 && <><strong>Related source files</strong>
+            {relatedFiles.map(file => isVsCodeWebview() && linkedProjectId === project.id
+              ? <button className="source-link" key={file} onClick={() => openSourceFile(file)}>{file}</button>
+              : <code key={file}>{file}</code>)}</>}
+          <button className="btn" onClick={() => void fitView({
+            nodes: [...impact.nodes].map(id => ({ id })), duration: 250, maxZoom: 1,
+          })}>Fit affected nodes</button>
+        </aside>}
         <ReactFlow
           key={project.id}
           nodes={nodes}

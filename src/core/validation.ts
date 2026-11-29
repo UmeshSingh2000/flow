@@ -32,10 +32,9 @@ const MAX_PROVENANCE_FILE_LENGTH = 500;
 /**
  * v2 added the optional `markdown` field, v3 the `images` array, and v4 the
  * optional `externalKey` and `provenance` fields used by terminal/MCP sync.
- * Older backups still import: missing fields are normalized rather than
- * rejected, so v1/v2/v3 files keep working.
+ * v5 adds optional source review baselines. Older files import without a baseline.
  */
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 export const BACKUP_FORMAT = 'flow-backup';
 
 export interface BackupFile {
@@ -306,6 +305,19 @@ export function validateBackup(raw: unknown): BackupValidation {
       const externalKey = normalizeExternalKey(nodeRaw.externalKey, nodeLabel, add);
       const provenance = normalizeProvenance(nodeRaw.provenance, nodeLabel, add);
 
+      let sourceBaseline: Record<string, string> | undefined;
+      if (nodeRaw.sourceBaseline !== undefined) {
+        const raw = nodeRaw.sourceBaseline;
+        if (isRecord(raw) && Object.keys(raw).length <= MAX_PROVENANCE_FILES &&
+            Object.entries(raw).every(([file, hash]) =>
+              file.length > 0 && file.length <= MAX_PROVENANCE_FILE_LENGTH &&
+              typeof hash === 'string' && /^[0-9a-f]{64}$/.test(hash))) {
+          sourceBaseline = raw as Record<string, string>;
+        } else {
+          add(`${nodeLabel} has an invalid source review baseline.`);
+        }
+      }
+
       if (nodeId && type && title && position) {
         nodes.push({
           id: nodeId,
@@ -320,6 +332,7 @@ export function validateBackup(raw: unknown): BackupValidation {
           position,
           ...(externalKey ? { externalKey } : {}),
           ...(provenance ? { provenance } : {}),
+          ...(sourceBaseline ? { sourceBaseline } : {}),
           createdAt: asString(nodeRaw.createdAt, new Date().toISOString()),
           updatedAt: asString(nodeRaw.updatedAt, new Date().toISOString()),
         });

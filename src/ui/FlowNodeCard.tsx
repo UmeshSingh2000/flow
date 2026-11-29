@@ -1,3 +1,4 @@
+import { ReviewBadge } from './SourceReview';
 import { Handle, Position } from '@xyflow/react';
 import type { Node, NodeProps } from '@xyflow/react';
 import { NODE_TYPE_LABELS } from '../core/types';
@@ -50,6 +51,7 @@ export function FlowNodeCard({ data, selected, isConnectable }: NodeProps<FlowCa
       <div className="node-card-head">
         <span className={`type-dot type-dot-${node.type}`} aria-hidden />
         <span className="node-type">{NODE_TYPE_LABELS[node.type]}</span>
+        {!readOnly && <ReviewBadge node={node} />}
         {hasDocs && (
           <span className="docs-badge" title="This node has documentation">
             ●

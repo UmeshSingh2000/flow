@@ -1,6 +1,12 @@
 import type { Project, WorkspaceSnapshot } from '../core/types';
 import type { StorageAdapter } from './repository';
 
+type HistoryListener = (id: string, project: Project | null, seed?: boolean) => void;
+let historyListener: HistoryListener | undefined;
+export function observeDocumentHistory(listener: HistoryListener) {
+  historyListener = listener;
+}
+
 const DB_NAME = 'flow-workspace';
 const DB_VERSION = 1;
 const PROJECTS_STORE = 'projects';
@@ -69,6 +75,7 @@ export class IndexedDbStorage implements StorageAdapter {
         string | null | undefined
       >,
     );
+    for (const project of projects) historyListener?.(project.id, project, true);
     if (projects.length === 0) return null;
     return { projects, activeProjectId: activeProjectId ?? null };
   }
@@ -77,12 +84,14 @@ export class IndexedDbStorage implements StorageAdapter {
     const transaction = this.database.transaction(PROJECTS_STORE, 'readwrite');
     transaction.objectStore(PROJECTS_STORE).put(project);
     await transactionDone(transaction);
+    historyListener?.(project.id, project);
   }
 
   async deleteProject(projectId: string): Promise<void> {
     const transaction = this.database.transaction(PROJECTS_STORE, 'readwrite');
     transaction.objectStore(PROJECTS_STORE).delete(projectId);
     await transactionDone(transaction);
+    historyListener?.(projectId, null);
   }
 
   async saveActiveProjectId(projectId: string | null): Promise<void> {

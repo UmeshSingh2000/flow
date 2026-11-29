@@ -5,20 +5,22 @@ nodes, hierarchical parent-child relationships, and explicit connections that ca
 cross branches. The tree, canvas, and alternate views all represent the same project
 data.
 
-Flow runs as a web app and as a Visual Studio Code extension. It starts empty: create
-a project or import a backup to get started.
+The public website introduces Flow. The VS Code extension opens the project
+editor, where you can create a map or import a backup.
 
-[![Try the live web app](https://img.shields.io/badge/%E2%96%B6_Try_the_live_web_app-2563eb?style=for-the-badge)](https://flow-blush-two.vercel.app/)
+[Website](https://flow-blush-two.vercel.app/) · [Documentation](https://flow-blush-two.vercel.app/docs/) · [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=UmeshSingh.flow-docs)
 
-**Live demo:** <https://flow-blush-two.vercel.app/> — no install or account required.
-Projects are stored locally in your browser.
-
-## Run the web app
+## Run the landing page
 
 ```bash
 npm install
 npm run dev        # http://localhost:5173
 ```
+
+Edit `website/index.html` and `website/landing.css` for the public site.
+The user guide lives in `website/docs/index.html` and is served at `/docs/`.
+The website build writes to `dist/`. The extension build uses the root
+`index.html` and writes the editor to `.flow-extension/webview/`.
 
 Other useful scripts:
 
@@ -31,14 +33,14 @@ npm run preview    # serve the production build
 
 ## VS Code extension
 
-Package and install the extension with:
+Install Flow from the VS Code Marketplace, or build and install a local copy from this checkout:
 
 ```bash
 npm run package
 ```
 
-This builds the webview assets, creates `flow-<version>.vsix`, installs it, and asks
-VS Code to reload. If your VS Code executable is not named `code`, set
+This builds the webview assets, creates `flow-<version>.vsix`, and installs it. In your workspace window, run
+**Developer: Reload Window** to activate the new extension host. If your VS Code executable is not named `code`, set
 `VSCODE_EXECUTABLE` before running the command. After installation, run **Flow: Open**
 from the Command Palette. For extension development, build the assets and launch a
 development window instead:
@@ -49,12 +51,11 @@ code --extensionDevelopmentPath=. --new-window
 ```
 
 The extension uses VS Code's theme until a Flow theme is explicitly chosen, then
-remembers that choice in extension state. The web app offers light and dark themes in
-**Settings** and remembers the choice in the browser.
+remembers that choice in extension state.
 
 ### Package and share
 
-- `npm run package` builds, installs, and reloads the extension locally.
+- `npm run package` builds and installs the extension locally. Reload the workspace window after installation.
 - `npx @vscode/vsce package` creates a shareable `flow-<version>.vsix`.
 - Other users install it with `code --install-extension flow-<version>.vsix`, or
   from the Marketplace after publishing with
@@ -83,6 +84,52 @@ Flow panel is closed. The index is derived from the workspace-linked project and
 refreshed whenever the panel is open and the project changes. Open Flow once in a
 workspace to build the index initially. Quick Access is limited to the workspace
 folder linked to Flow; multi-root workspaces index only that folder.
+
+### Documentation freshness
+
+In the linked VS Code project, open a node’s **Properties → Source files** to see
+how its linked files compare with the saved versions at creation or last review.
+New CLI/MCP nodes get a baseline when all their sources can be read. For an
+existing node showing **No baseline**, inspect its sources and select **Mark reviewed**.
+Flow stores SHA-256 hashes alongside the node, including in project backups.
+
+Flow checks saved files when the linked project opens and after editor saves.
+Use **Check sources** after an external edit, rename, deletion, or branch switch.
+Changed nodes show **Needs review** in the tree and canvas. Open each changed
+file, update the documentation if needed, and select **Mark reviewed** to accept
+the current versions. For a moved file, **Repair link** updates its source-list
+entry using a workspace-relative path. Missing files, inaccessible paths, and
+files larger than 16 MiB cannot be marked reviewed.
+
+### Local Git history for documentation
+
+The VS Code extension records each project's saved documentation in a private Git
+repository under Flow's application-data directory, at
+`document-history/<project-key>/.git`. Git 2.28 or later must be on PATH.
+Flow opens a history for existing projects when it loads their database and
+records changes after successful autosaves. The tracked `project.json` is a
+Flow backup including nodes, Markdown, connections, images and review baselines.
+Deletion records a commit and preserves earlier versions. No remote is configured
+and Flow never pushes. The live database is VS Code webview IndexedDB, managed by
+the editor. Flow versions portable snapshots outside the source workspace.
+
+Open **History** in the project header to browse revisions. Select a commit to see
+**Changes if restored**, a comparison against your current project. **Restore
+selected revision** restores the whole map and records a new checkpoint. The
+intervening revisions remain available.
+
+Run **Flow: Open Documentation History Folder** for the workspace-linked project.
+From a terminal in that folder, inspect changes or recover a snapshot:
+
+```bash
+git --git-dir=.git log --oneline
+git --git-dir=.git show HEAD
+git --git-dir=.git show <commit>:project.json > recovered.json
+```
+
+Replace `<commit>` with a revision containing the project, then import
+`recovered.json` using Flow's backup import. Normal editing continues if
+Git is unavailable, with a warning from the extension.
 
 ## Terminal control and workspace linking
 
@@ -203,6 +250,8 @@ delete operation. `parent` accepts an external key, a node id, or `@root`.
 
 ### Claude Code / MCP
 
+The [Claude Code setup guide](https://flow-blush-two.vercel.app/docs/#claude) includes a first-run prompt and troubleshooting steps.
+
 The one-click setup does this automatically. To do it manually:
 
 1. Run **Flow: Install Terminal CLI**.
@@ -283,7 +332,7 @@ is connected and `/flow-help` to list the terminal commands.
 | Read-only sharing | In the VS Code extension, password-gated local-network sharing lets guests view the active project and see updates without an account or cloud service. |
 | Terminal and AI control | In the VS Code extension, a workspace links to one project automatically. The `flow` CLI and an MCP server can read nodes and apply validated, atomic documentation plans; generated nodes record provenance. |
 | Editor Quick Access | In VS Code, opening a file referenced by a Flow node shows a Flow action in the editor title bar. It opens the node and copies a self-contained Claude Code prompt with the documentation, related source files, and the open file. Multiple matching nodes prompt for a choice. The host caches the index so it works with the Flow panel closed. |
-| Offline use | Editing uses local project data and requires no account, backend, or remote API. The web app works offline after it has loaded; its shell is not currently precached for a cold offline launch. |
+| Offline use | Editing uses local project data and requires no account, backend, or remote API. The installed extension includes the editor assets. |
 
 Keyboard: `Delete`/`Backspace` deletes the selected connection or asks to confirm
 selected-node deletion. `Escape` clears selection and closes dialogs. The command
@@ -390,8 +439,6 @@ extension host separately runs the LAN share server and the command channel.
 - Browser persistence uses IndexedDB, not SQLite-WASM with OPFS. The storage interface
   keeps the persistence implementation replaceable, but IndexedDB is the current
   authoritative browser store.
-- The web app does not yet precache its shell with a service worker/PWA, so offline use
-  requires the app assets to have already loaded.
 - Descendant collapse is available in the project tree, not on the canvas.
 - The editor is desktop-first; the properties panel is hidden on narrow screens.
 - Terminal control is VS Code-only. The web build has no command channel.

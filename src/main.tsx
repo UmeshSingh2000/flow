@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import '@xyflow/react/dist/style.css';
 import './styles.css';
 import App from './ui/App';
+import { initFreshness } from './ui/freshness';
 import { SharedApp } from './ui/SharedApp';
 import { applyTheme, readTheme } from './state/store';
 import { initShareStore } from './state/shareStore';
@@ -27,6 +28,7 @@ if (share) {
   initThemeBridge();
   initShareStore();
   initCommandBridge();
+  initFreshness();
   createRoot(container).render(
     <StrictMode>
       <App />

@@ -245,6 +245,7 @@ export function duplicateNode(project: Project, nodeId: string): AddChildResult 
   // them or terminal plans could update the wrong node.
   delete rest.externalKey;
   delete rest.provenance;
+  delete rest.sourceBaseline;
   const copy: FlowNode = {
     ...rest,
     id: createId('n'),

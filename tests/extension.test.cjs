@@ -442,6 +442,26 @@ test('extension host links the workspace and routes commands to the webview', as
   // the referenced lines. Paths are confined to the workspace.
   fs.mkdirSync(path.join(workspace, 'src'), { recursive: true });
   fs.writeFileSync(path.join(workspace, 'src', 'example.ts'), 'one\ntwo\nthree\n');
+  await webviewHandler({ type: 'flow:historyRead', id: 'p_test', requestId: 'history_empty' });
+  await waitFor(() => sentToWebview.some(entry => entry.requestId === 'history_empty'));
+  assert.deepEqual(sentToWebview.find(entry => entry.requestId === 'history_empty'),
+    { type: 'flow:historyReply', requestId: 'history_empty', result: [] });
+
+  for (const projectId of ['p_test', 'p_unlinked']) {
+    const requestId = 'hash_' + projectId;
+    await webviewHandler({
+      type: 'flow:sourceHashes', projectId, requestId, files: ['src/example.ts'],
+    });
+    await waitFor(() => sentToWebview.some(entry => entry.requestId === requestId));
+    const reply = sentToWebview.find(entry => entry.requestId === requestId);
+    assert.equal(reply.type, 'flow:sourceHashesResult');
+    if (projectId === 'p_test') {
+      assert.equal(reply.entries[0][0], 'src/example.ts');
+      assert.match(reply.entries[0][1], /^[0-9a-f]{64}$/);
+    } else {
+      assert.match(reply.error, /no longer linked/);
+    }
+  }
   await webviewHandler({
     type: 'flow:openSourceFile',
     requestId: 'src_1',

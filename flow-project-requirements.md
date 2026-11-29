@@ -272,6 +272,14 @@ Acceptance criteria:
 - [ ] Clipboard and panel failures are surfaced clearly.
 - [ ] Existing CLI, MCP, sharing, and editor behavior remain unaffected.
 
+### Documentation freshness in VS Code
+
+For the workspace-linked project, compare each node’s provenance files against
+their hashes at creation or explicit review. Surface changes and missing files in
+the tree, canvas, and properties. Allow users to recheck saved files, repair a
+source path, and accept a new baseline only after all linked files are readable.
+Existing nodes without a baseline remain unreviewed until the user reviews them.
+
 ## 8. Suggested initial node types
 
 Keep node types simple in the first version. The following are suggested defaults and can be expanded later:

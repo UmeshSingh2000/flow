@@ -28,6 +28,10 @@
         "title": "Flow: Open"
       },
       {
+        "command": "flow.openDocumentHistory",
+        "title": "Flow: Open Documentation History Folder"
+      },
+      {
         "command": "flow.openDataFolder",
         "title": "Flow: Open Data Folder"
       },
@@ -69,7 +73,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "build:extension": "npm run typecheck && vite build --base ./ --outDir .flow-extension/webview --emptyOutDir",
+    "build:extension": "npm run typecheck && vite build --mode extension --base ./ --outDir .flow-extension/webview --emptyOutDir",
     "package": "node scripts/package-extension.mjs",
     "pretest": "rolldown tests/support/coreEntry.ts -f cjs -o .test-build/core.cjs -p node",
     "test": "node --test \"tests/**/*.test.cjs\"",
@@ -91,6 +95,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
     "@vscode/vsce": "^4.1.1",
+    "gsap": "^3.15.1",
     "typescript": "^7.0.2",
     "vite": "^8.3.8"
   }
