@@ -1,3 +1,9 @@
+import { fetchTokenHarborUsage } from '../ai/tokenHarbor';
+import {
+  AiUsageError,
+  usageFromResponse,
+  type AiUsageSnapshot,
+} from '../core/aiUsage';
 import {
   NODE_TYPES,
   ROOT_REF,
@@ -148,6 +154,102 @@ export async function copyText(text: string): Promise<void> {
   } catch {
     /* Clipboard access was denied; the value stays selectable. */
   }
+}
+
+/* ------------------------------------------------------- TokenHarbor usage */
+
+interface PendingUsageRequest {
+  resolve: (usage: AiUsageSnapshot) => void;
+  reject: (error: unknown) => void;
+  timer: ReturnType<typeof setTimeout>;
+  cleanup: () => void;
+}
+
+const USAGE_TIMEOUT_MS = 15_000;
+const pendingUsageRequests = new Map<string, PendingUsageRequest>();
+let usageRequestCounter = 0;
+let usageListenerInstalled = false;
+
+function ensureUsageListener(): void {
+  if (usageListenerInstalled) return;
+  usageListenerInstalled = true;
+  subscribeHostMessages((data) => {
+    if (data.type !== 'flow:tokenHarborUsageResult') return;
+    const requestId = typeof data.requestId === 'string' ? data.requestId : '';
+    const pending = pendingUsageRequests.get(requestId);
+    if (!pending) return;
+    pendingUsageRequests.delete(requestId);
+    clearTimeout(pending.timer);
+    pending.cleanup();
+    if (data.ok !== true) {
+      pending.reject(
+        new AiUsageError(
+          typeof data.error === 'string' && data.error
+            ? data.error
+            : 'Could not load TokenHarbor usage.',
+        ),
+      );
+      return;
+    }
+    try {
+      pending.resolve(
+        usageFromResponse(typeof data.status === 'number' ? data.status : 0, data.body),
+      );
+    } catch (error) {
+      pending.reject(error);
+    }
+  });
+}
+
+/**
+ * Loads TokenHarbor usage. The CLI allowance endpoint does not send CORS
+ * headers, so inside VS Code the request goes through the extension host (Node
+ * has no CORS policy). A plain browser uses the direct request and reports the
+ * blocked network call as an error.
+ */
+export function loadTokenHarborUsage(
+  apiKey: string,
+  signal?: AbortSignal,
+): Promise<AiUsageSnapshot> {
+  const api = getVsCodeApi();
+  if (!api) return fetchTokenHarborUsage(apiKey, signal);
+  if (!apiKey) {
+    return Promise.reject(
+      new AiUsageError('Add your TokenHarbor API key in Settings first.'),
+    );
+  }
+
+  ensureUsageListener();
+  usageRequestCounter += 1;
+  const requestId = `usage_${Date.now().toString(36)}_${usageRequestCounter}`;
+
+  return new Promise((resolve, reject) => {
+    let timer: ReturnType<typeof setTimeout>;
+    const onAbort = () => {
+      pendingUsageRequests.delete(requestId);
+      clearTimeout(timer);
+      cleanup();
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
+    const cleanup = () => signal?.removeEventListener('abort', onAbort);
+
+    timer = setTimeout(() => {
+      pendingUsageRequests.delete(requestId);
+      cleanup();
+      reject(
+        new AiUsageError(
+          'The Flow extension host did not respond. Reload the VS Code window and try again.',
+        ),
+      );
+    }, USAGE_TIMEOUT_MS);
+    pendingUsageRequests.set(requestId, { resolve, reject, timer, cleanup });
+    if (signal?.aborted) {
+      onAbort();
+      return;
+    }
+    signal?.addEventListener('abort', onAbort, { once: true });
+    api.postMessage({ type: 'flow:tokenHarborUsage', requestId, apiKey });
+  });
 }
 
 export function initThemeBridge(): void {
@@ -377,12 +479,71 @@ async function applyResult(payload: Record<string, unknown>) {
   return { ok: result.ok, errors: result.errors, result: { ...result, persisted } };
 }
 
+/**
+ * The host only needs nodes reachable from a file. Sending the full Markdown
+ * lets Quick Access generate Claude Code prompts while the webview is closed.
+ */
+function quickAccessPayload(project: Project) {
+  return {
+    type: 'flow:quickAccessIndex',
+    version: 1,
+    projectId: project.id,
+    projectName: project.name,
+    updatedAt: project.updatedAt,
+    nodes: project.nodes
+      .filter((node) => (node.provenance?.sourceFiles?.length ?? 0) > 0)
+      .map((node) => ({
+        id: node.id,
+        title: node.title,
+        description: node.description,
+        markdown: node.markdown,
+        details: node.details,
+        sourceFiles: node.provenance?.sourceFiles ?? [],
+      })),
+  };
+}
+
 export function initCommandBridge(): void {
   const api = getVsCodeApi();
   if (!api) return;
 
   let commandsReadyPosted = false;
   let lastWorkspaceProjectId: string | null = null;
+  let quickAccessTimer: number | null = null;
+  let lastQuickAccessSignature = '';
+
+  const syncQuickAccess = () => {
+    const state = useFlowStore.getState();
+    if (state.status !== 'ready') return;
+    const project = state.workspaceProjectId
+      ? (state.projects.find(
+          (candidate) => candidate.id === state.workspaceProjectId,
+        ) ?? null)
+      : null;
+    if (!project) {
+      if (lastQuickAccessSignature === 'empty') return;
+      lastQuickAccessSignature = 'empty';
+      api.postMessage({
+        type: 'flow:quickAccessIndex',
+        version: 1,
+        projectId: '',
+        nodes: [],
+      });
+      return;
+    }
+    const signature = `${project.id}:${project.updatedAt}`;
+    if (signature === lastQuickAccessSignature) return;
+    lastQuickAccessSignature = signature;
+    api.postMessage(quickAccessPayload(project));
+  };
+
+  const scheduleQuickAccess = () => {
+    if (quickAccessTimer !== null) window.clearTimeout(quickAccessTimer);
+    quickAccessTimer = window.setTimeout(() => {
+      quickAccessTimer = null;
+      syncQuickAccess();
+    }, 500);
+  };
 
   const announce = () => {
     const state = useFlowStore.getState();
@@ -404,12 +565,31 @@ export function initCommandBridge(): void {
       commandsReadyPosted = true;
       api.postMessage({ type: 'flow:commandsReady' });
     }
+    // Keep the host's Quick Access index current without sending on every
+    // keystroke; the debounce lands shortly after editing pauses.
+    scheduleQuickAccess();
   };
 
   announce();
   useFlowStore.subscribe(announce);
+  window.addEventListener('beforeunload', () => {
+    if (quickAccessTimer !== null) {
+      window.clearTimeout(quickAccessTimer);
+      quickAccessTimer = null;
+    }
+    syncQuickAccess();
+  });
 
   subscribeHostMessages((data) => {
+    if (data.type === 'flow:workspaceLinked') {
+      const projectId =
+        typeof data.projectId === 'string' ? data.projectId : '';
+      if (!projectId) return;
+      const current = useFlowStore.getState();
+      if (!current.projects.some((project) => project.id === projectId)) return;
+      useFlowStore.setState({ workspaceProjectId: projectId });
+      return;
+    }
     if (data.type !== 'flow:command') return;
     const requestId = typeof data.requestId === 'string' ? data.requestId : '';
     if (!requestId) return;
@@ -435,6 +615,38 @@ export function initCommandBridge(): void {
           case 'apply':
             response = await applyResult(payload);
             break;
+          case 'openNode': {
+            const projectId =
+              typeof payload.projectId === 'string' ? payload.projectId : '';
+            const nodeId =
+              typeof payload.nodeId === 'string' ? payload.nodeId : '';
+            const state = useFlowStore.getState();
+            const project = state.projects.find(
+              (candidate) => candidate.id === projectId,
+            );
+            if (!project) {
+              response = {
+                ok: false,
+                errors: [
+                  'The Flow project linked to this workspace is no longer available.',
+                ],
+              };
+              break;
+            }
+            if (!project.nodes.some((node) => node.id === nodeId)) {
+              response = {
+                ok: false,
+                errors: ['That Flow documentation node no longer exists.'],
+              };
+              break;
+            }
+            if (state.activeProjectId !== projectId) {
+              state.selectProject(projectId);
+            }
+            useFlowStore.getState().openInCanvas(nodeId);
+            response = { ok: true, result: { projectId, nodeId } };
+            break;
+          }
           default:
             response = {
               ok: false,

@@ -203,3 +203,12 @@ export function IconLink(props: IconProps) {
     </svg>
   );
 }
+
+export function IconSparkles(props: IconProps) {
+  return (
+    <svg {...iconProps(props)}>
+      <path d="M6.4 2.2l.9 2.7 2.7.9-2.7.9-.9 2.7-.9-2.7-2.7-.9 2.7-.9z" />
+      <path d="M12.2 8.8l.6 1.5 1.5.6-1.5.6-.6 1.5-.6-1.5-1.5-.6 1.5-.6z" />
+    </svg>
+  );
+}

@@ -6,12 +6,19 @@ const { CommandServer } = require('./commandServer.cjs');
 const protocol = require('./protocol.cjs');
 const installer = require('./installer.cjs');
 const setup = require('./setup.cjs');
+const quickAccess = require('./quickAccess.cjs');
 
 const THEME_STATE_KEY = 'flow.theme';
 const SETUP_PROMPT_KEY = 'flow.setupOffered';
+const QUICK_ACCESS_INDEX_KEY = 'flow.quickAccessIndex';
+const QUICK_ACCESS_CONTEXT_KEY = 'flow.hasDocumentation';
 const PANEL_READY_TIMEOUT_MS = 20_000;
 const COMMAND_TIMEOUT_MS = 30_000;
 const APPLY_TIMEOUT_MS = 120_000;
+// TokenHarbor's CLI allowance endpoint does not send CORS headers, so the
+// webview cannot call it directly. The extension host performs the request.
+const TOKEN_HARBOR_USAGE_URL = 'https://tokenharbor.ai/api/cli/free-tier';
+const TOKEN_HARBOR_USAGE_TIMEOUT_MS = 15_000;
 
 function hostFlowTheme() {
   const kind = vscode.window.activeColorTheme.kind;
@@ -61,6 +68,12 @@ function activate(context) {
   let panelReady = null;
   let commandServer = null;
   const pendingCommands = new Map();
+  // Reverse file-to-node index for editor Quick Access. It is a cache derived
+  // from the linked project, synchronized by the webview; the project itself
+  // remains authoritative in the webview's IndexedDB.
+  let quickAccessIndex = null;
+  let quickAccessNodes = new Map();
+  let quickAccessStatus = null;
 
   function makeReadyState() {
     let resolve;
@@ -281,6 +294,170 @@ function activate(context) {
     });
   }
 
+  /* ------------------------------------------------------ Quick Access */
+
+  function restoreQuickAccessIndex() {
+    if (!workspacePath) return null;
+    // Do not surface a cache that belongs to a project this workspace is no
+    // longer linked to.
+    const linkedProjectId = currentLinkedProjectId();
+    if (!linkedProjectId) return null;
+    try {
+      const index = quickAccess.normalizeIndex(
+        context.workspaceState.get(QUICK_ACCESS_INDEX_KEY),
+        { platform: process.platform },
+      );
+      return index && index.projectId === linkedProjectId ? index : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** The active editor's path relative to the workspace Flow is linked to. */
+  function activeWorkspaceFile() {
+    if (!workspacePath) return null;
+    const editor = vscode.window.activeTextEditor;
+    if (!editor || editor.document.uri.scheme !== 'file') return null;
+    const folder = vscode.workspace.getWorkspaceFolder(editor.document.uri);
+    if (!folder) return null;
+
+    // Multi-root workspaces only index the folder linked to Flow, so a file in
+    // another root can never turn on the editor action. Both values come from
+    // the same VS Code workspace-folder object, so no filesystem lookup is
+    // needed on every tab switch.
+    if (folder.uri.fsPath !== workspacePath) return null;
+
+    return quickAccess.normalizeRelativePath(
+      vscode.workspace.asRelativePath(editor.document.uri, false),
+    );
+  }
+
+  function quickAccessMatches() {
+    const file = activeWorkspaceFile();
+    if (!file || !quickAccessIndex) return { file, nodes: [] };
+    return {
+      file,
+      nodes: quickAccess.findNodesForFile(
+        quickAccessIndex,
+        file,
+        process.platform,
+        quickAccessNodes,
+      ),
+    };
+  }
+
+  function updateQuickAccessStatus(matches) {
+    if (!quickAccessStatus) return;
+    const node = matches.nodes[0];
+    quickAccessStatus.text = '$(book) Flow';
+    if (node) {
+      quickAccessStatus.tooltip = `Open Flow documentation for "${node.title}"`;
+    } else if (!matches.file) {
+      quickAccessStatus.tooltip = 'Open a file to use Flow Quick Access';
+    } else if (!quickAccessIndex) {
+      quickAccessStatus.tooltip =
+        'Open Flow once to build the documentation index';
+    } else {
+      quickAccessStatus.tooltip =
+        'No Flow documentation is linked to the active file';
+    }
+    quickAccessStatus.show();
+  }
+
+  async function updateQuickAccessContext() {
+    const matches = quickAccessMatches();
+    updateQuickAccessStatus(matches);
+    await vscode.commands.executeCommand(
+      'setContext',
+      QUICK_ACCESS_CONTEXT_KEY,
+      matches.nodes.length > 0,
+    );
+    return matches;
+  }
+
+  async function openDocumentationForActiveFile() {
+    const matches = quickAccessMatches();
+    const file = matches.file;
+    if (!file) {
+      vscode.window.showWarningMessage(
+        'Open a file inside the folder linked to Flow to use Quick Access.',
+      );
+      return;
+    }
+    if (!quickAccessIndex) {
+      vscode.window.showInformationMessage(
+        'Flow has not indexed documentation for this workspace yet. Open Flow once, then try again.',
+      );
+      return;
+    }
+    if (matches.nodes.length === 0) {
+      vscode.window.showInformationMessage(
+        'No Flow documentation is linked to the active file.',
+      );
+      return;
+    }
+
+    let node = matches.nodes[0];
+    if (matches.nodes.length > 1) {
+      const picked = await vscode.window.showQuickPick(
+        matches.nodes.map((candidate) => ({
+          label: candidate.title || 'Untitled node',
+          description: candidate.sourceFiles.join(', '),
+          node: candidate,
+        })),
+        {
+          placeHolder: `Select Flow documentation for ${file}`,
+          matchOnDescription: true,
+        },
+      );
+      if (!picked) return;
+      node = picked.node;
+    }
+
+    let prompt;
+    try {
+      prompt = quickAccess.generateClaudePrompt({
+        projectName: quickAccessIndex.projectName,
+        node,
+        activeFile: file,
+      });
+    } catch (error) {
+      vscode.window.showWarningMessage(errorText(error));
+      return;
+    }
+
+    try {
+      await vscode.env.clipboard.writeText(prompt);
+    } catch (error) {
+      vscode.window.showErrorMessage(
+        `Could not copy the Claude Code prompt: ${errorText(error)}`,
+      );
+      return;
+    }
+
+    try {
+      const response = await sendWebviewCommand('openNode', {
+        projectId: quickAccessIndex.projectId,
+        nodeId: node.id,
+      });
+      if (!response || response.ok !== true) {
+        throw new Error(
+          (response && response.errors && response.errors[0]) ||
+            'Flow could not open the documentation node.',
+        );
+      }
+    } catch (error) {
+      vscode.window.showWarningMessage(
+        `Claude Code prompt copied, but Flow could not open the documentation: ${errorText(error)}`,
+      );
+      return;
+    }
+
+    vscode.window.showInformationMessage(
+      'Flow documentation opened. Claude Code prompt copied to clipboard.',
+    );
+  }
+
   async function handleWebviewMessage(owner, message) {
     if (!message || typeof message !== 'object') return;
 
@@ -336,6 +513,54 @@ function activate(context) {
           return;
         }
 
+        case 'flow:tokenHarborUsage': {
+          const requestId =
+            typeof message.requestId === 'string' ? message.requestId : '';
+          if (!requestId) return;
+          const apiKey =
+            typeof message.apiKey === 'string' ? message.apiKey.trim() : '';
+          if (!apiKey || apiKey.length > 500) {
+            post({
+              type: 'flow:tokenHarborUsageResult',
+              requestId,
+              ok: false,
+              error: 'Add your TokenHarbor API key in Settings first.',
+            });
+            return;
+          }
+          try {
+            const response = await fetch(TOKEN_HARBOR_USAGE_URL, {
+              method: 'GET',
+              headers: {
+                Authorization: `Bearer ${apiKey}`,
+                Accept: 'application/json',
+              },
+              signal: AbortSignal.timeout(TOKEN_HARBOR_USAGE_TIMEOUT_MS),
+            });
+            let body = null;
+            try {
+              body = await response.json();
+            } catch {
+              // The webview turns a non-2xx body into a clearer message.
+            }
+            post({
+              type: 'flow:tokenHarborUsageResult',
+              requestId,
+              ok: true,
+              status: response.status,
+              body,
+            });
+          } catch {
+            post({
+              type: 'flow:tokenHarborUsageResult',
+              requestId,
+              ok: false,
+              error: 'Could not reach TokenHarbor. Check your internet connection.',
+            });
+          }
+          return;
+        }
+
         case 'flow:commandsReady':
           if (owner !== panel) return;
           if (panelReady && !panelReady.done) {
@@ -354,6 +579,48 @@ function activate(context) {
             workspacePath,
             name: workspaceName,
           });
+          // A relink must not keep showing the previous project's documents.
+          if (quickAccessIndex && quickAccessIndex.projectId !== message.projectId) {
+            quickAccessIndex = null;
+            quickAccessNodes = new Map();
+            try {
+              await context.workspaceState.update(QUICK_ACCESS_INDEX_KEY, undefined);
+            } catch {
+              /* the in-memory index is already cleared */
+            }
+            void updateQuickAccessContext();
+          }
+          return;
+        }
+
+        case 'flow:quickAccessIndex': {
+          if (!workspacePath) return;
+          const incomingProjectId =
+            typeof message.projectId === 'string' ? message.projectId : '';
+          const linkedProjectId = currentLinkedProjectId();
+          // Never replace this workspace's cache with another project's index.
+          if (
+            incomingProjectId &&
+            linkedProjectId &&
+            incomingProjectId !== linkedProjectId
+          ) {
+            return;
+          }
+          // Rebuild the reverse map from the validated nodes instead of
+          // trusting a serialized map. An empty project id clears the cache.
+          quickAccessIndex = quickAccess.buildIndex(message, {
+            platform: process.platform,
+          });
+          quickAccessNodes = quickAccess.buildNodeMap(quickAccessIndex);
+          try {
+            await context.workspaceState.update(
+              QUICK_ACCESS_INDEX_KEY,
+              quickAccessIndex,
+            );
+          } catch (error) {
+            console.error('Could not persist the Flow Quick Access index:', error);
+          }
+          void updateQuickAccessContext();
           return;
         }
 
@@ -555,6 +822,14 @@ function activate(context) {
           workspacePath,
           name: workspaceName,
         });
+        // Keep the open webview in sync so it re-indexes the newly linked
+        // project for Quick Access without requiring a window reload.
+        if (panel) {
+          void panel.webview.postMessage({
+            type: 'flow:workspaceLinked',
+            projectId: entry.projectId,
+          });
+        }
         return {
           ok: true,
           result: { projectId: entry.projectId, workspacePath },
@@ -755,6 +1030,36 @@ function activate(context) {
     }
   }
 
+  // Quick Access works from the host-side cached index, so it stays available
+  // while the Flow webview is closed. The webview refreshes the cache whenever
+  // the linked project changes.
+  if (workspacePath) {
+    quickAccessIndex = restoreQuickAccessIndex();
+    quickAccessNodes = quickAccess.buildNodeMap(quickAccessIndex);
+    // A persistent bottom-right status-bar button is more discoverable than
+    // the editor-title icon for users who do not use the Command Palette.
+    quickAccessStatus = vscode.window.createStatusBarItem(
+      vscode.StatusBarAlignment.Right,
+      100,
+    );
+    quickAccessStatus.name = 'Flow Quick Access';
+    quickAccessStatus.command = 'flow.openDocumentation';
+    quickAccessStatus.show();
+    context.subscriptions.push(quickAccessStatus);
+    void updateQuickAccessContext();
+    context.subscriptions.push(
+      vscode.window.onDidChangeActiveTextEditor(() => {
+        void updateQuickAccessContext();
+      }),
+    );
+  } else {
+    void vscode.commands.executeCommand(
+      'setContext',
+      QUICK_ACCESS_CONTEXT_KEY,
+      false,
+    );
+  }
+
   context.subscriptions.push(
     vscode.window.onDidChangeActiveColorTheme(() => {
       if (panel) {
@@ -771,6 +1076,12 @@ function activate(context) {
       openFlowPanel();
       void offerSetup();
     }),
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('flow.openDocumentation', () =>
+      safeCommand(openDocumentationForActiveFile),
+    ),
   );
 
   context.subscriptions.push(
@@ -959,7 +1270,7 @@ function getWebviewHtml(context, webview, bootstrap) {
   html = html.replace(
     '<head>',
     `<head>
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${webview.cspSource} data: blob:; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}' ${webview.cspSource}; font-src ${webview.cspSource}; connect-src ${webview.cspSource};">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${webview.cspSource} data: blob:; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}' ${webview.cspSource}; font-src ${webview.cspSource}; connect-src ${webview.cspSource} https://tokenharbor.ai;">
     <script>window.__FLOW_THEME_BOOTSTRAP__ = ${
       JSON.stringify(bootstrap).replace(/</g, '\\u003c')
     };

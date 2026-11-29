@@ -63,6 +63,27 @@ remembers that choice in extension state. The web app offers light and dark them
   with **Flow: Set Up Everything (CLI + Claude)**, so users do not need to clone
   this repository. The individual installer commands remain available.
 
+### Quick Access from the editor
+
+When the active file is listed in a Flow node's provenance, a Flow action appears in
+the VS Code editor title bar. A **Flow** button in the bottom-right status bar runs
+the same action, so you do not need the Command Palette. The command is also available
+as **Flow: Open Documentation for Active File** in the Command Palette. Click any of
+them to:
+
+1. Open the matching documentation node in Flow.
+2. Generate a ready-to-paste Claude Code prompt containing the node's full Markdown
+   documentation, its related source files, and the file you are editing.
+3. Copy that prompt to the clipboard.
+
+If several nodes reference the same file, Flow asks which documentation to use.
+
+The extension host keeps a cached file-to-node index, so the action works while the
+Flow panel is closed. The index is derived from the workspace-linked project and is
+refreshed whenever the panel is open and the project changes. Open Flow once in a
+workspace to build the index initially. Quick Access is limited to the workspace
+folder linked to Flow; multi-root workspaces index only that folder.
+
 ## Terminal control and workspace linking
 
 This feature is VS Code-only. A terminal process cannot reach the webview's local
@@ -261,6 +282,7 @@ is connected and `/flow-help` to list the terminal commands.
 | Guided tour | A restartable first-run tour guides users through project creation, nodes, documentation, connections, canvas navigation, and backups. Replay it from Settings or the command palette. |
 | Read-only sharing | In the VS Code extension, password-gated local-network sharing lets guests view the active project and see updates without an account or cloud service. |
 | Terminal and AI control | In the VS Code extension, a workspace links to one project automatically. The `flow` CLI and an MCP server can read nodes and apply validated, atomic documentation plans; generated nodes record provenance. |
+| Editor Quick Access | In VS Code, opening a file referenced by a Flow node shows a Flow action in the editor title bar. It opens the node and copies a self-contained Claude Code prompt with the documentation, related source files, and the open file. Multiple matching nodes prompt for a choice. The host caches the index so it works with the Flow panel closed. |
 | Offline use | Editing uses local project data and requires no account, backend, or remote API. The web app works offline after it has loaded; its shell is not currently precached for a cold offline launch. |
 
 Keyboard: `Delete`/`Backspace` deletes the selected connection or asks to confirm
@@ -375,6 +397,10 @@ extension host separately runs the LAN share server and the command channel.
 - Terminal control is VS Code-only. The web build has no command channel.
 - Multi-root workspaces link only the first folder. Workspace links are per user and
   per machine, so cloning a repository elsewhere does not share the link.
+- Quick Access uses a host-side cache of the workspace-linked project. The cache is
+  built and refreshed while the Flow panel is open; opening Flow once per workspace is
+  required before the editor action appears. Only files in the linked folder are
+  matched.
 - Plans cannot delete nodes or projects; deletion stays a deliberate UI action.
 - MCP calls require Flow to be running. The CLI can queue plans while it is closed.
 - There is no file-hash manifest yet, so an agent should use `flow list` / `flow get`

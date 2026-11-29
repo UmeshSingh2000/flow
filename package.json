@@ -1,6 +1,6 @@
 {
   "name": "flow-docs",
-  "version": "0.2.1",
+  "version": "0.2.8",
   "private": true,
   "displayName": "Flow Docs - Visual Project Documentation",
   "publisher": "UmeshSingh",
@@ -17,6 +17,7 @@
   },
   "activationEvents": [
     "onCommand:flow.open",
+    "onCommand:flow.openDocumentation",
     "onStartupFinished"
   ],
   "contributes": {
@@ -44,8 +45,22 @@
       {
         "command": "flow.installClaudeIntegration",
         "title": "Flow: Install Claude Integration"
+      },
+      {
+        "command": "flow.openDocumentation",
+        "title": "Flow: Open Documentation for Active File",
+        "icon": "media/flow.svg"
       }
-    ]
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "flow.openDocumentation",
+          "when": "flow.hasDocumentation",
+          "group": "navigation"
+        }
+      ]
+    }
   },
   "description": "Flow — offline-first visual project documentation",
   "license": "MIT",
@@ -65,6 +80,7 @@
     "@xyflow/react": "^13.0.2",
     "dompurify": "^3.4.18",
     "marked": "^18.2.1",
+    "openai": "^7.65.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "zustand": "^5.1.0"

@@ -84,6 +84,15 @@ test('extension host links the workspace and routes commands to the webview', as
   const openedFolders = [];
   const openedSources = [];
   const errorMessages = [];
+  const infoMessages = [];
+  const warningMessages = [];
+  const clipboardWrites = [];
+  const quickPicks = [];
+  const contextKeys = new Map();
+  const workspaceStateValues = new Map();
+  const statusBarItems = [];
+  const activeEditorHandlers = [];
+  let activeTextEditor = null;
   let webviewHandler = null;
 
   const panel = {
@@ -157,6 +166,7 @@ test('extension host links the workspace and routes commands to the webview', as
   const vscodeMock = {
     ViewColumn: { One: 1, Active: -1 },
     ColorThemeKind: { Light: 1, HighContrastLight: 2, Dark: 3 },
+    StatusBarAlignment: { Left: 1, Right: 2 },
     Position: class Position {
       constructor(line, character) {
         this.line = line;
@@ -178,7 +188,11 @@ test('extension host links the workspace and routes commands to the webview', as
       },
     },
     env: {
-      clipboard: { writeText: async () => {} },
+      clipboard: {
+        writeText: async (text) => {
+          clipboardWrites.push(text);
+        },
+      },
       openExternal: async (uri) => {
         openedFolders.push(uri.fsPath);
         return true;
@@ -189,10 +203,18 @@ test('extension host links the workspace and routes commands to the webview', as
         commands.set(name, handler);
         return { dispose() {} };
       },
-      executeCommand: async () => undefined,
+      executeCommand: async (command, ...args) => {
+        if (command === 'setContext') {
+          contextKeys.set(args[0], args[1]);
+        }
+        return undefined;
+      },
     },
     window: {
       activeColorTheme: { kind: 3 },
+      get activeTextEditor() {
+        return activeTextEditor;
+      },
       createWebviewPanel() {
         setTimeout(() => {
           webviewHandler?.({
@@ -207,10 +229,44 @@ test('extension host links the workspace and routes commands to the webview', as
       onDidChangeActiveColorTheme() {
         return { dispose() {} };
       },
-      showInformationMessage: async () => undefined,
-      showWarningMessage: async () => undefined,
+      onDidChangeActiveTextEditor(handler) {
+        activeEditorHandlers.push(handler);
+        return { dispose() {} };
+      },
+      createStatusBarItem(alignment, priority) {
+        const item = {
+          alignment,
+          priority,
+          name: '',
+          text: '',
+          tooltip: '',
+          command: '',
+          shown: false,
+          show() {
+            this.shown = true;
+          },
+          hide() {
+            this.shown = false;
+          },
+          dispose() {},
+        };
+        statusBarItems.push(item);
+        return item;
+      },
+      showInformationMessage: async (message) => {
+        infoMessages.push(String(message));
+        return undefined;
+      },
+      showWarningMessage: async (message) => {
+        warningMessages.push(String(message));
+        return undefined;
+      },
       showErrorMessage: (message) => {
         errorMessages.push(String(message));
+      },
+      showQuickPick: async (items) => {
+        quickPicks.push(items);
+        return items[0];
       },
       showTextDocument: async (document, options) => {
         openedSources.push({ document, options });
@@ -219,6 +275,15 @@ test('extension host links the workspace and routes commands to the webview', as
     },
     workspace: {
       workspaceFolders: [{ uri: { fsPath: workspace } }],
+      getWorkspaceFolder(uri) {
+        const candidate = path.resolve(uri.fsPath);
+        const relative = path.relative(workspace, candidate);
+        if (relative.startsWith('..') || path.isAbsolute(relative)) return undefined;
+        return { uri: { fsPath: workspace } };
+      },
+      asRelativePath(uri) {
+        return path.relative(workspace, uri.fsPath).split(path.sep).join('/');
+      },
       openTextDocument: async (uri) => {
         const content = fs.readFileSync(uri.fsPath, 'utf8');
         const lines = content.split('\n');
@@ -250,6 +315,13 @@ test('extension host links the workspace and routes commands to the webview', as
     globalState: {
       get: () => undefined,
       update: async () => {},
+    },
+    workspaceState: {
+      get: (key) => workspaceStateValues.get(key),
+      update: async (key, value) => {
+        if (value === undefined) workspaceStateValues.delete(key);
+        else workspaceStateValues.set(key, value);
+      },
     },
   };
   t.after(() => {
@@ -286,13 +358,50 @@ test('extension host links the workspace and routes commands to the webview', as
     JSON.stringify({ name: 'flow-docs-cli', version: '0.0.1' }),
   );
 
+  // Quick Access must survive an extension restart: the host restores the
+  // last synchronized index from workspace state before the webview opens.
+  const key = protocol.workspaceKey(workspace);
+  protocol.setWorkspaceEntry(dataDir, key, {
+    projectId: 'p_test',
+    workspacePath: workspace,
+    name: 'Test',
+  });
+  workspaceStateValues.set('flow.quickAccessIndex', {
+    version: 1,
+    projectId: 'p_test',
+    projectName: 'Test',
+    updatedAt: new Date().toISOString(),
+    nodes: [
+      {
+        id: 'n_restored',
+        title: 'Restored',
+        description: '',
+        markdown: '## Restored',
+        details: {},
+        sourceFiles: ['src/example.ts'],
+      },
+    ],
+  });
+  activeTextEditor = {
+    document: {
+      uri: { scheme: 'file', fsPath: path.join(workspace, 'src', 'example.ts') },
+    },
+  };
+
   extension.activate(context);
+  await waitFor(() => contextKeys.get('flow.hasDocumentation') === true);
+  assert.equal(statusBarItems.length, 1);
+  assert.equal(statusBarItems[0].command, 'flow.openDocumentation');
+  assert.equal(statusBarItems[0].shown, true);
+  assert.match(statusBarItems[0].text, /Flow/);
+  assert.match(statusBarItems[0].tooltip, /Restored/);
   assert.ok(commands.has('flow.open'));
   assert.ok(commands.has('flow.openDataFolder'));
   assert.ok(commands.has('flow.linkWorkspace'));
   assert.ok(commands.has('flow.installCli'));
   assert.ok(commands.has('flow.installClaudeIntegration'));
   assert.ok(commands.has('flow.setupEverything'));
+  assert.ok(commands.has('flow.openDocumentation'));
 
   // An installed (older) stable CLI copy means activation refreshed it and
   // the webview bootstrap must surface the update so users restart Claude Code.
@@ -310,7 +419,6 @@ test('extension host links the workspace and routes commands to the webview', as
   assert.ok(commands.has('flow.installClaudeIntegration'));
   assert.ok(commands.has('flow.setupEverything'));
 
-  const key = protocol.workspaceKey(workspace);
   const socketPath = protocol.socketPath(dataDir, key);
   await waitFor(() => fs.existsSync(socketPath));
 
@@ -379,6 +487,71 @@ test('extension host links the workspace and routes commands to the webview', as
   assert.equal(denied.ok, false);
   assert.match(denied.error, /outside the workspace/i);
   assert.equal(openedSources.length, 1);
+
+  // Quick Access: the webview sends a derived index; the host keeps it for the
+  // editor action, including while the Flow panel is closed.
+  await webviewHandler({
+    type: 'flow:quickAccessIndex',
+    version: 1,
+    projectId: 'p_test',
+    projectName: 'Test',
+    updatedAt: new Date().toISOString(),
+    nodes: [
+      {
+        id: 'n_auth',
+        title: 'Auth',
+        description: 'Handles sign-in',
+        markdown: '## Auth\n\nUses tokens.',
+        details: { purpose: 'Verify users' },
+        sourceFiles: ['src/example.ts'],
+      },
+      {
+        id: 'n_session',
+        title: 'Session',
+        description: 'Stores sessions',
+        markdown: '## Session',
+        details: {},
+        sourceFiles: ['src/example.ts'],
+      },
+    ],
+  });
+  await waitFor(() => workspaceStateValues.has('flow.quickAccessIndex'));
+
+  activeTextEditor = {
+    document: {
+      uri: { scheme: 'file', fsPath: path.join(workspace, 'src', 'example.ts') },
+    },
+  };
+  for (const handler of activeEditorHandlers) handler(activeTextEditor);
+  await waitFor(() => contextKeys.get('flow.hasDocumentation') === true);
+  await waitFor(() => /Auth/.test(statusBarItems[0].tooltip));
+  assert.equal(statusBarItems[0].shown, true);
+
+  commands.get('flow.openDocumentation')();
+  await waitFor(() => clipboardWrites.length === 1);
+  const prompt = clipboardWrites[0];
+  assert.match(prompt, /PROJECT:\nTest/);
+  assert.match(prompt, /FEATURE:\nAuth/);
+  assert.match(prompt, /FLOW DOCUMENTATION:\n## Auth\n\nUses tokens\./);
+  assert.match(prompt, /Purpose: Verify users/);
+  assert.match(prompt, /RELATED SOURCE FILES:\n- src\/example\.ts/);
+  assert.match(prompt, /CURRENTLY OPEN FILE:\nsrc\/example\.ts/);
+  assert.equal(quickPicks.length, 1);
+  assert.equal(quickPicks[0].length, 2);
+
+  await waitFor(() =>
+    sentToWebview.some(
+      (message) => message.type === 'flow:command' && message.command === 'openNode',
+    ),
+  );
+  const openNode = sentToWebview.find(
+    (message) => message.type === 'flow:command' && message.command === 'openNode',
+  );
+  assert.equal(openNode.payload.projectId, 'p_test');
+  assert.equal(openNode.payload.nodeId, 'n_auth');
+  await waitFor(() =>
+    infoMessages.some((message) => message.includes('Flow documentation opened')),
+  );
 
   const apply = await sendRequest(socketPath, {
     id: 'req_apply',

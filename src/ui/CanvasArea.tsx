@@ -25,6 +25,7 @@ import { facingHandles, NODE_COLORS } from './canvasPresentation';
 import { FlowConnectionEdge } from './FlowConnectionEdge';
 import { FlowNodeCard } from './FlowNodeCard';
 import type { FlowCanvasNode } from './FlowNodeCard';
+import { FloatingNodeChat } from './NodeChat';
 import { NodeContextMenu } from './NodeContextMenu';
 import {
   IconArrange,
@@ -420,7 +421,7 @@ export function CanvasArea() {
             <button
               type="button"
               className="arrange-btn"
-              title="Arrange all nodes into a tidy tree"
+              title="Arrange nodes into columns that follow their connections"
               onClick={handleAutoArrange}
             >
               <IconArrange size={13} />
@@ -644,6 +645,7 @@ export function CanvasArea() {
         )}
       </div>
       )}
+      <FloatingNodeChat />
     </main>
   );
 }

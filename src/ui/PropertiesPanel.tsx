@@ -23,6 +23,7 @@ import {
 } from '../state/store';
 import { IconCopy, IconImage, IconPencil, IconPlus, IconTrash, IconX } from './icons';
 import { MarkdownView } from './MarkdownView';
+import { NodeSummarizer } from './NodeSummarizer';
 import { copyText, isVsCodeWebview, openSourceFile } from './vscodeBridge';
 
 function formatDate(value: string): string {
@@ -153,6 +154,9 @@ export function PropertiesPanel() {
               <code>flow_get_node</code> <code>nodeId</code> argument.
             </p>
           </div>
+
+          {/* Keyed by node so a summary never carries over to another node. */}
+          <NodeSummarizer key={node.id} project={project} nodeId={node.id} />
 
           <section className="markdown-section">
             <div className="section-title">

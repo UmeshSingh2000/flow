@@ -16,3 +16,22 @@ export {
   getRootNode,
   updateNode,
 } from '../../src/core/graph';
+export { buildNodeContext, nodeTitlePath, MAX_CONTEXT_CHARS } from '../../src/core/aiContext';
+export {
+  DEFAULT_AI_MODEL,
+  normalizeAiSettings,
+  parseStoredAiSettings,
+} from '../../src/core/aiSettings';
+export {
+  AiUsageError,
+  aiUsageMeters,
+  parseAiUsage,
+  usageFromResponse,
+} from '../../src/core/aiUsage';
+export {
+  AVAILABLE_AI_MODELS,
+  DEFAULT_AI_MODEL_ID,
+  filterAiModels,
+  findAiModel,
+  isAvailableAiModel,
+} from '../../src/core/aiModels';

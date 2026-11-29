@@ -278,7 +278,7 @@ export interface FlowStore {
   duplicateNode(id: string): void;
   previewNodePosition(id: string, position: Point): void;
   commitNodePosition(id: string, position: Point): void;
-  /** Repositions every node into a tidy hierarchy tree using measured heights. */
+  /** Repositions every node into a connection-aware layered layout using measured heights. */
   autoArrange(nodeHeights?: Record<string, number>): void;
   deleteNode(id: string): ActionResult;
   reparentNode(id: string, parentId: string | null): ActionResult;
@@ -617,7 +617,19 @@ export const useFlowStore = create<FlowStore>()((set, get) => {
         });
         void adapter?.saveActiveProjectId(project.id);
       }
-      apply(result.project);
+      // Nodes created by a plan would otherwise stack as a staircase under their
+      // parent. Re-lay out the canvas so the new structure reads as a flow.
+      let next = result.project;
+      if (result.createdNodes.length > 0) {
+        const positions = computeAutoLayout(result.project);
+        next = {
+          ...result.project,
+          nodes: result.project.nodes.map((node) =>
+            positions[node.id] ? { ...node, position: positions[node.id] } : node,
+          ),
+        };
+      }
+      apply(next);
 
       if (result.createdNodes.length > 0) {
         expand(result.createdNodes.map((node) => node.nodeId));

@@ -1,4 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { filterAiModels, findAiModel, type AiModelOption } from '../core/aiModels';
+import { AiUsageError, aiUsageMeters, type AiUsageSnapshot } from '../core/aiUsage';
+import { useAiStore } from '../state/aiStore';
 import { useGuideStore } from '../state/guideStore';
 import { useShareStore } from '../state/shareStore';
 import { useActiveProject, useFlowStore } from '../state/store';
@@ -19,7 +22,7 @@ import {
   IconUpload,
   IconX,
 } from './icons';
-import { isVsCodeWebview, openDataFolder } from './vscodeBridge';
+import { isVsCodeWebview, loadTokenHarborUsage, openDataFolder } from './vscodeBridge';
 
 function formatStorageSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -28,6 +31,17 @@ function formatStorageSize(bytes: number): string {
   const mb = kb / 1024;
   if (mb < 1024) return `${mb < 10 ? mb.toFixed(1) : Math.round(mb)} MB`;
   return `${(mb / 1024).toFixed(2)} GB`;
+}
+
+function formatResetDate(iso: string): string | null {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 }
 
 export function Sidebar() {
@@ -52,8 +66,33 @@ export function Sidebar() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const aiSettings = useAiStore((state) => state.settings);
+  const aiSaveError = useAiStore((state) => state.saveError);
+  const saveAiSettings = useAiStore((state) => state.save);
+  const clearAiKey = useAiStore((state) => state.clearKey);
+  const [aiKeyDraft, setAiKeyDraft] = useState('');
+  const [aiModelDraft, setAiModelDraft] = useState(aiSettings.model);
+  const [aiMessage, setAiMessage] = useState<string | null>(null);
+  const [modelListOpen, setModelListOpen] = useState(false);
+  const [modelFilter, setModelFilter] = useState('');
+  const [activeModel, setActiveModel] = useState(0);
+  const modelOptions = useMemo(() => filterAiModels(modelFilter), [modelFilter]);
+  const selectedModelLabel = findAiModel(aiModelDraft)?.label ?? aiModelDraft;
   const tourCompleted = useGuideStore((state) => state.completed);
   const inVsCode = isVsCodeWebview();
+
+  const chooseModel = (model: AiModelOption) => {
+    setAiModelDraft(model.id);
+    setModelFilter('');
+    setModelListOpen(false);
+    setActiveModel(0);
+  };
+
+  const openModelList = () => {
+    setModelListOpen(true);
+    setModelFilter('');
+    setActiveModel(0);
+  };
 
   // Serialized size of the records Flow keeps in IndexedDB. Computed lazily
   // while Settings is open so editing never pays for it.
@@ -64,6 +103,19 @@ export function Sidebar() {
   // Whole-origin estimate (database overhead plus cached assets), when the
   // host exposes the Storage API.
   const [storageUsage, setStorageUsage] = useState<number | null>(null);
+
+  // TokenHarbor usage is fetched only while Settings is open and a key is
+  // saved, so the app never polls or contacts the network in the background.
+  const [aiUsage, setAiUsage] = useState<AiUsageSnapshot | null>(null);
+  const [aiUsageError, setAiUsageError] = useState<string | null>(null);
+  const [aiUsageLoading, setAiUsageLoading] = useState(false);
+  const [aiUsageRequest, setAiUsageRequest] = useState(0);
+  const usageMeters = useMemo(() => (aiUsage ? aiUsageMeters(aiUsage) : []), [aiUsage]);
+  const usageReset = aiUsage?.resetAt ? formatResetDate(aiUsage.resetAt) : null;
+
+  useEffect(() => {
+    if (!settingsOpen) setModelListOpen(false);
+  }, [settingsOpen]);
 
   useEffect(() => {
     if (!settingsOpen) return;
@@ -84,6 +136,37 @@ export function Sidebar() {
       cancelled = true;
     };
   }, [settingsOpen]);
+
+  useEffect(() => {
+    if (!settingsOpen) return;
+    if (!aiSettings.apiKey) {
+      setAiUsage(null);
+      setAiUsageError(null);
+      setAiUsageLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    setAiUsageLoading(true);
+    setAiUsageError(null);
+    void loadTokenHarborUsage(aiSettings.apiKey, controller.signal).then(
+      (snapshot) => {
+        if (controller.signal.aborted) return;
+        setAiUsage(snapshot);
+        setAiUsageLoading(false);
+      },
+      (error: unknown) => {
+        if (controller.signal.aborted) return;
+        setAiUsage(null);
+        setAiUsageLoading(false);
+        setAiUsageError(
+          error instanceof AiUsageError
+            ? error.message
+            : 'Could not load TokenHarbor usage right now.',
+        );
+      },
+    );
+    return () => controller.abort();
+  }, [settingsOpen, aiSettings.apiKey, aiUsageRequest]);
 
   const handleFile = async (file: File | undefined) => {
     if (!file) return;
@@ -362,6 +445,206 @@ export function Sidebar() {
                     <IconHelp size={13} />
                     {tourCompleted ? 'Replay the tour' : 'Start the tour'}
                   </button>
+                </div>
+                <hr />
+                <div className="menu-section">
+                  <span className="eyebrow">AI (TOKENHARBOR)</span>
+                  <p className="menu-hint">
+                    Optional. Used only when you ask for a summary or chat. The key
+                    stays on this device; project content is sent to TokenHarbor
+                    only for those requests.
+                  </p>
+                  <form
+                    className="ai-settings-form"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      const result = saveAiSettings({
+                        apiKey: aiKeyDraft || aiSettings.apiKey,
+                        model: aiModelDraft,
+                      });
+                      if (result.ok) {
+                        setAiKeyDraft('');
+                        setAiMessage('AI settings saved on this device.');
+                      } else {
+                        setAiMessage(result.error ?? 'Could not save the AI settings.');
+                      }
+                    }}
+                  >
+                    <label>
+                      <span className="menu-hint">
+                        API key {aiSettings.apiKey ? '(saved — enter to replace)' : ''}
+                      </span>
+                      <input
+                        type="password"
+                        autoComplete="off"
+                        spellCheck={false}
+                        placeholder={aiSettings.apiKey ? '••••••••' : 'thk_live_…'}
+                        value={aiKeyDraft}
+                        onChange={(event) => setAiKeyDraft(event.target.value)}
+                      />
+                    </label>
+                    <div className="ai-field">
+                      <div className="ai-field-head">
+                        <span className="menu-hint">Model</span>
+                      </div>
+                      <div className="ai-model-combobox">
+                        <input
+                          type="text"
+                          role="combobox"
+                          aria-expanded={modelListOpen}
+                          aria-controls="ai-model-list"
+                          aria-autocomplete="list"
+                          aria-activedescendant={
+                            modelListOpen && modelOptions[activeModel]
+                              ? `ai-model-option-${activeModel}`
+                              : undefined
+                          }
+                          autoComplete="off"
+                          spellCheck={false}
+                          placeholder="Choose a model"
+                          value={modelFilter !== '' ? modelFilter : selectedModelLabel}
+                          onFocus={openModelList}
+                          onChange={(event) => {
+                            setModelFilter(event.target.value);
+                            setActiveModel(0);
+                            setModelListOpen(true);
+                          }}
+                          onKeyDown={(event) => {
+                            if (event.key === 'ArrowDown') {
+                              event.preventDefault();
+                              if (!modelListOpen) {
+                                openModelList();
+                              } else {
+                                setActiveModel((index) =>
+                                  Math.min(index + 1, Math.max(0, modelOptions.length - 1)),
+                                );
+                              }
+                            } else if (event.key === 'ArrowUp') {
+                              event.preventDefault();
+                              if (!modelListOpen) openModelList();
+                              else setActiveModel((index) => Math.max(0, index - 1));
+                            } else if (event.key === 'Enter' && modelListOpen && modelOptions.length > 0) {
+                              event.preventDefault();
+                              chooseModel(modelOptions[activeModel] ?? modelOptions[0]);
+                            } else if (event.key === 'Escape') {
+                              setModelListOpen(false);
+                              setModelFilter('');
+                            }
+                          }}
+                          onBlur={() => {
+                            setModelListOpen(false);
+                            setModelFilter('');
+                          }}
+                        />
+                        {modelListOpen && (
+                          <div className="ai-model-list" id="ai-model-list" role="listbox">
+                            {modelOptions.length === 0 && (
+                              <p className="menu-hint">No matching models.</p>
+                            )}
+                            {modelOptions.map((model, index) => (
+                              <button
+                                type="button"
+                                key={model.id}
+                                id={`ai-model-option-${index}`}
+                                role="option"
+                                title={model.id}
+                                aria-selected={index === activeModel}
+                                className={index === activeModel ? 'is-active' : ''}
+                                onMouseDown={(event) => event.preventDefault()}
+                                onClick={() => chooseModel(model)}
+                              >
+                                <span>{model.label}</span>
+                                <span className="ai-model-access">
+                                  {model.access === 'free' ? 'Free' : 'Agent Pass'}
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                      <span className="menu-hint">
+                        Only models available to your token are listed.
+                      </span>
+                    </div>
+                    <div className="ai-settings-actions">
+                      <button type="submit" role="menuitem">
+                        Save AI settings
+                      </button>
+                      {aiSettings.apiKey && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            clearAiKey();
+                            setAiMessage('Saved API key removed.');
+                          }}
+                        >
+                          Remove key
+                        </button>
+                      )}
+                    </div>
+                    {(aiMessage || aiSaveError) && (
+                      <p className="menu-hint" role="status">
+                        {aiSaveError ?? aiMessage}
+                      </p>
+                    )}
+                  </form>
+                  <div className="ai-usage">
+                    <div className="ai-usage-head">
+                      <span className="menu-hint">Usage</span>
+                      {aiSettings.apiKey && (
+                        <button
+                          type="button"
+                          className="ai-usage-refresh"
+                          disabled={aiUsageLoading}
+                          onClick={() => setAiUsageRequest((request) => request + 1)}
+                        >
+                          {aiUsageLoading ? 'Checking…' : 'Refresh'}
+                        </button>
+                      )}
+                    </div>
+                    {!aiSettings.apiKey ? (
+                      <p className="menu-hint">Add an API key to see your TokenHarbor usage.</p>
+                    ) : aiUsageError ? (
+                      <p className="menu-hint ai-usage-error" role="status">
+                        {aiUsageError}
+                      </p>
+                    ) : !aiUsage ? (
+                      <p className="menu-hint">Checking usage…</p>
+                    ) : (
+                      <>
+                        {usageMeters.map((meter) => (
+                          <div className="ai-usage-row" key={meter.id}>
+                            <div className="ai-usage-row-head">
+                              <span>{meter.label}</span>
+                              <strong>
+                                {meter.exhausted
+                                  ? 'Exhausted'
+                                  : `${Math.round(meter.remainingPercent)}% remaining`}
+                              </strong>
+                            </div>
+                            <div
+                              className="ai-usage-track"
+                              role="progressbar"
+                              aria-label={`${meter.label} remaining`}
+                              aria-valuemin={0}
+                              aria-valuemax={100}
+                              aria-valuenow={Math.round(meter.remainingPercent)}
+                            >
+                              <span
+                                className={meter.exhausted ? 'ai-usage-fill is-empty' : 'ai-usage-fill'}
+                                style={{ width: `${meter.remainingPercent}%` }}
+                              />
+                            </div>
+                          </div>
+                        ))}
+                        {aiUsage.activated === false && (
+                          <p className="menu-hint">Free tier is not activated yet.</p>
+                        )}
+                        {usageReset && <p className="menu-hint">Resets {usageReset}.</p>}
+                      </>
+                    )}
+                  </div>
                 </div>
                 <hr />
                 <div className="menu-section">
