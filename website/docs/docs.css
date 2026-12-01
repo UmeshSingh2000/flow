@@ -7,4 +7,9 @@
 .chapters p,.chapters li{line-height:1.75}.chapters li+li{margin-top:9px}
 .chapters summary{color:var(--green);font-weight:600;cursor:pointer}
 .chapters pre{padding:16px 20px;background:#203229;color:#def2df;border-radius:7px;overflow:auto;line-height:1.7}
+.chapters h3{scroll-margin:24px}
+.chapters .techniques{margin:18px 0 0;padding-left:22px}
+.chapters .techniques li+li{margin-top:20px}
+.chapters .prompt{margin:10px 0 0;padding:12px 20px;background:#eff1e9;border-left:3px solid var(--green);border-radius:0 7px 7px 0;line-height:1.7}
+.chapters .prompt code{font-size:13px}
 @media(max-width:740px){.guide{grid-template-columns:minmax(0,1fr);padding:30px 0}.contents{position:static;display:flex;flex-wrap:wrap;gap:4px 16px}.contents strong{width:100%;padding:0}.contents a{padding:4px 0}}
