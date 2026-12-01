@@ -1,3 +1,4 @@
+import { ReaderView } from './views/ReaderView';
 import { DocumentHistory } from './DocumentHistory';
 import { focusedDescendants } from '../core/focus';
 import { changeImpact } from '../core/impact';
@@ -46,6 +47,7 @@ const MAP_VIEWS: { id: MapView; label: string }[] = [
   { id: 'table', label: 'Table' },
   { id: 'board', label: 'Board' },
   { id: 'docs', label: 'Docs' },
+  { id: 'reader', label: 'Reader' },
 ];
 
 type CanvasTool = 'select' | 'pan' | 'zoom';
@@ -161,6 +163,7 @@ export function CanvasArea() {
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (useFlowStore.getState().view !== 'canvas') return;
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
       const target = event.target;
       if (
@@ -498,6 +501,7 @@ export function CanvasArea() {
       {view === 'table' && <TableView />}
       {view === 'board' && <BoardView />}
       {view === 'docs' && <DocsView />}
+      {view === 'reader' && <ReaderView key={project.id} project={project} />}
 
       {view === 'canvas' && (
       <div

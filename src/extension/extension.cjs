@@ -13,6 +13,24 @@ const SETUP_PROMPT_KEY = 'flow.setupOffered';
 const QUICK_ACCESS_INDEX_KEY = 'flow.quickAccessIndex';
 const QUICK_ACCESS_CONTEXT_KEY = 'flow.hasDocumentation';
 const PANEL_READY_TIMEOUT_MS = 20_000;
+
+/**
+ * Locates the changelog inside an installed extension. vsce normalizes the
+ * packaged filename to `changelog.md`, while the repository keeps the
+ * conventional `CHANGELOG.md` — match either, because case-sensitive
+ * filesystems (Linux) would otherwise miss the packaged file.
+ */
+function resolveChangelogPath(extensionPath) {
+  try {
+    const match = fs
+      .readdirSync(extensionPath)
+      .find((entry) => entry.toLowerCase() === 'changelog.md');
+    if (match) return path.join(extensionPath, match);
+  } catch {
+    // Treated as "not available" below.
+  }
+  return null;
+}
 const COMMAND_TIMEOUT_MS = 30_000;
 const APPLY_TIMEOUT_MS = 120_000;
 // TokenHarbor's CLI allowance endpoint does not send CORS headers, so the
@@ -113,6 +131,7 @@ function activate(context) {
       theme: isValidTheme(savedTheme) ? savedTheme : null,
       hostTheme: hostFlowTheme(),
       supportsDocumentHistory: true,
+      supportsTesting: true,
       workspace:
         workspacePath && workspaceName
           ? {
@@ -483,6 +502,23 @@ function activate(context) {
 
     try {
       switch (message.type) {
+        case 'flow:testing': {
+          if (owner !== panel) return;
+          try {
+            if (message.command === 'copy-run-prompt') {
+              const { testingCommand, buildRunPrompt } = require('./testCases.cjs');
+              const node = testingCommand(appDataDir, workspaceKey, 'test-get', message.data);
+              if (node.revision !== message.data.revision) throw new Error('Case changed. Reopen it before copying the prompt.');
+              await vscode.env.clipboard.writeText(buildRunPrompt(node));
+              post({ type: 'flow:testingReply', id: message.id, result: true });
+              return;
+            }
+            if (!['test-list', 'test-get', 'test-upsert', 'test-delete'].includes(message.command)) throw new Error('Invalid testing command.');
+            const result = require('./testCases.cjs').testingCommand(appDataDir, workspaceKey, message.command, message.data);
+            post({ type: 'flow:testingReply', id: message.id, result });
+          } catch (error) { post({ type: 'flow:testingReply', id: message.id, error: errorText(error) }); }
+          return;
+        }
         case 'flow:historyRead': {
           const { id, requestId, revision, checkpoint } = message;
           const reply = { type: 'flow:historyReply', requestId };
@@ -635,6 +671,34 @@ function activate(context) {
               requestId,
               ok: false,
               error: 'Could not reach TokenHarbor. Check your internet connection.',
+            });
+          }
+          return;
+        }
+
+        case 'flow:changelogRead': {
+          const requestId =
+            typeof message.requestId === 'string' ? message.requestId : '';
+          if (!requestId) return;
+          // CHANGELOG.md ships inside every vsce package (normalized to
+          // changelog.md); serve it to the webview over the existing protocol.
+          const changelogPath = resolveChangelogPath(context.extensionPath);
+          if (!changelogPath) {
+            post({
+              type: 'flow:changelogError',
+              requestId,
+              error: 'The Flow changelog is not included in this installation.',
+            });
+            return;
+          }
+          try {
+            const content = await fs.promises.readFile(changelogPath, 'utf8');
+            post({ type: 'flow:changelogContent', requestId, markdown: content });
+          } catch {
+            post({
+              type: 'flow:changelogError',
+              requestId,
+              error: 'The Flow changelog could not be read in this installation.',
             });
           }
           return;
@@ -810,6 +874,15 @@ function activate(context) {
 
   async function handleCommand(request) {
     switch (request.command) {
+      case 'test-list':
+      case 'test-get':
+      case 'test-upsert':
+      case 'test-result': {
+        const result = require('./testCases.cjs').testingCommand(appDataDir, workspaceKey, request.command, request.payload);
+        if (request.command === 'test-upsert' || request.command === 'test-result')
+          void panel?.webview.postMessage({ type: 'flow:testingChanged' });
+        return { ok: true, result };
+      }
       case 'ping':
         return {
           ok: true,
@@ -1179,6 +1252,27 @@ function activate(context) {
   context.subscriptions.push(
     vscode.commands.registerCommand('flow.openDataFolder', () =>
       safeCommand(openDataFolder),
+    ),
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('flow.showChangelog', () =>
+      safeCommand(async () => {
+        const changelogPath = resolveChangelogPath(context.extensionPath);
+        if (!changelogPath) {
+          void vscode.window.showInformationMessage(
+            'The Flow changelog is not included in this installation.',
+          );
+          return;
+        }
+        const uri = vscode.Uri.file(changelogPath);
+        try {
+          await vscode.commands.executeCommand('markdown.showPreview', uri);
+        } catch {
+          // The built-in Markdown preview is unavailable; still show the file.
+          await vscode.window.showTextDocument(uri, { preview: true });
+        }
+      }),
     ),
   );
 

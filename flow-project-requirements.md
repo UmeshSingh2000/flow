@@ -296,7 +296,7 @@ Existing nodes without a baseline remain unreviewed until the user reviews them.
 
 - **FR-WEB-01 — MUST:** Serve the product introduction at `/`, first-party guides at `/docs/`, and the working editor at `/app/`. Installation links must lead to Flow’s VS Code Marketplace listing.
 - **FR-WEB-02 — MUST:** Visitors can launch the compact editor on demand or open the full editor. Both use the shared editor and browser-local storage. The extension build must continue to open the editor directly.
-- **FR-WEB-03 — MUST:** Provide interactive examples of source review and the four project views, explain the Claude Code skill and MCP tools, and link to setup instructions. Website animations must respect reduced-motion preferences.
+- **FR-WEB-03 — MUST:** Provide interactive examples of source review and the five documentation views, explain the Claude Code skill and MCP tools, and link to setup instructions. Website animations must respect reduced-motion preferences.
 
 ### 7.18 Optional AI assistant (TokenHarbor)
 
@@ -308,6 +308,20 @@ Existing nodes without a baseline remain unreviewed until the user reviews them.
 - **FR-AI-06 — SHOULD:** Replies stream into the panel and can be stopped.
 
 The requests use the `openai` SDK pointed at TokenHarbor's OpenAI-compatible API (`https://tokenharbor.ai/v1`).
+
+### 7.19 Documentation Reader
+
+- **FR-READ-01:** Reader presents a node as a page with searchable hierarchy navigation, Markdown, images and previous/next links. Wide layouts include a heading outline.
+- **FR-READ-02:** Entering Reader collapses the workspace sidebar. Contributors can open the existing Markdown editor from the page.
+
+### 7.20 Testing workspace (VS Code)
+
+- **FR-TEST-01:** Provide a workspace switch between Documentation and Testing. Support manual case creation with a title, steps and expected result, case filtering, and plain-text examples for creating and running the same case through Claude.
+- **FR-TEST-06:** Cases may include Android app and build details, starting screen, device configuration, preconditions, test data, UI selectors and cleanup. Preserve this setup with each run.
+- **FR-TEST-02:** Expose case creation, retrieval, listing and result recording through local MCP. Support Android UI actions through ADB on an authorized attached device or local emulator.
+- **FR-TEST-03:** Each run records its case revision, device, time, status, steps, expected result and actual observations. Display expected and actual Markdown together. Support passed, failed and blocked outcomes and idempotent result retries.
+- **FR-TEST-04:** Persist cases per workspace in Flow application data, outside documentation exports, sharing and the tested repository. Tool responses are visible to the Claude client.
+- **FR-TEST-05:** The Claude testing skill directs the agent to leave the tested repository read-only, avoid commits and pushes, and ask the user to perform dangerous commands or irreversible device actions.
 
 ## 8. Suggested initial node types
 

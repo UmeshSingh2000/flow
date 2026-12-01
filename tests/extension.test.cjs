@@ -343,6 +343,8 @@ test('extension host links the workspace and routes commands to the webview', as
   fs.mkdirSync(path.join(extensionPath, 'cli'), { recursive: true });
   fs.writeFileSync(path.join(extensionPath, 'cli', 'flow.mjs'), '// bundled cli');
   fs.mkdirSync(path.join(extensionPath, 'src', 'extension'), { recursive: true });
+  fs.writeFileSync(path.join(extensionPath, 'src', 'extension', 'androidCaseFields.json'), '{}');
+  fs.writeFileSync(path.join(extensionPath, 'src', 'extension', 'androidTesting.cjs'), '// bundled Android actions');
   fs.writeFileSync(
     path.join(extensionPath, 'src', 'extension', 'protocol.cjs'),
     '// bundled protocol',
@@ -433,6 +435,15 @@ test('extension host links the workspace and routes commands to the webview', as
 
   const entry = protocol.getWorkspaceEntry(dataDir, key);
   assert.equal(entry.projectId, 'p_test');
+
+  assert.match(panel.webview.html, /"supportsTesting":true/);
+  await webviewHandler({ type: 'flow:testing', id: 'manual_save', command: 'test-upsert',
+    data: { key: 'manual', title: 'Login', steps: 'Tap login', expected: 'Home screen' } });
+  const reply = sentToWebview.find(message => message.id === 'manual_save');
+  assert.equal(reply.type, 'flow:testingReply');
+  assert.equal(reply.result.key, 'manual');
+  await webviewHandler({ type: 'flow:testing', id: 'manual_list', command: 'test-list' });
+  assert.equal(sentToWebview.find(message => message.id === 'manual_list').result[0].title, 'Login');
 
   // The Settings item posts this message; the host reveals the app-data dir.
   await webviewHandler({ type: 'flow:openDataFolder' });

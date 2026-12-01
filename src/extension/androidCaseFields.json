@@ -1,0 +1,10 @@
+{
+  "packageName": ["App package", "com.example.app"],
+  "build": ["App build", "2.4.0 (108), debug"],
+  "screen": ["Starting screen", "Home screen, signed in as a test user"],
+  "environment": ["Device and Android configuration", "Pixel 7, Android 14 (API 34), portrait, English"],
+  "preconditions": ["Preconditions", "Notifications permission denied; network connected"],
+  "testData": ["Test data", "Use the seeded order named Demo order"],
+  "selectors": ["UI elements and selectors", "Settings button: accessibility label Settings; resource ID settings_button"],
+  "cleanup": ["After the test", "Return to Home and restore the original notification setting"]
+}

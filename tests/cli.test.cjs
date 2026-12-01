@@ -150,7 +150,9 @@ test('mcp exposes node lookup by stable node id', () => {
   assert.equal(result.status, 0, result.stderr);
   const lines = result.stdout.trim().split('\n').filter(Boolean);
   const response = JSON.parse(lines.find((line) => JSON.parse(line).id === 2));
-  assert.equal(response.result.tools.length, 4);
+  for (const name of ['flow_upsert_test_case', 'flow_list_test_cases', 'flow_get_test_case', 'flow_android_action', 'flow_record_test_result']) {
+    assert.ok(response.result.tools.some(tool => tool.name === name), name);
+  }
   const tool = response.result.tools.find((entry) => entry.name === 'flow_get_node');
   assert.ok(tool);
   assert.ok(tool.inputSchema.properties.nodeId);

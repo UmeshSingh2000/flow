@@ -8,6 +8,7 @@ import { useActiveProject, useFlowStore } from '../state/store';
 import { ProjectTree } from './ProjectTree';
 import { StorageStatus } from './StorageStatus';
 import {
+  IconChevronDown,
   IconDownload,
   IconFolder,
   IconHelp,
@@ -44,6 +45,12 @@ function formatResetDate(iso: string): string | null {
   });
 }
 
+function formatProjectDate(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+
 export function Sidebar() {
   const projects = useFlowStore((state) => state.projects);
   const active = useActiveProject();
@@ -65,11 +72,14 @@ export function Sidebar() {
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [projectListOpen, setProjectListOpen] = useState(false);
+  const [projectCursor, setProjectCursor] = useState(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const aiSettings = useAiStore((state) => state.settings);
   const aiSaveError = useAiStore((state) => state.saveError);
   const saveAiSettings = useAiStore((state) => state.save);
   const clearAiKey = useAiStore((state) => state.clearKey);
+  const openChangelogSheet = useFlowStore((state) => state.openChangelogSheet);
   const [aiKeyDraft, setAiKeyDraft] = useState('');
   const [aiModelDraft, setAiModelDraft] = useState(aiSettings.model);
   const [aiMessage, setAiMessage] = useState<string | null>(null);
@@ -86,12 +96,28 @@ export function Sidebar() {
     setModelFilter('');
     setModelListOpen(false);
     setActiveModel(0);
+    // Persist immediately so the selection survives closing Settings or
+    // reloading the app without submitting the form; the model is a
+    // device-level preference (FR-AI-02) and must never reach project data.
+    const result = saveAiSettings({ apiKey: aiSettings.apiKey, model: model.id });
+    if (!result.ok) setAiMessage(result.error ?? 'Could not save the selected model.');
   };
 
   const openModelList = () => {
     setModelListOpen(true);
     setModelFilter('');
     setActiveModel(0);
+  };
+
+  const openProjectList = () => {
+    const index = projects.findIndex((project) => project.id === active?.id);
+    setProjectCursor(index >= 0 ? index : 0);
+    setProjectListOpen(true);
+  };
+
+  const pickProject = (id: string) => {
+    selectProject(id);
+    setProjectListOpen(false);
   };
 
   // Serialized size of the records Flow keeps in IndexedDB. Computed lazily
@@ -206,18 +232,89 @@ export function Sidebar() {
         <div className="eyebrow">CURRENT PROJECT</div>
         <div className="project-title-row">
           {active ? (
-            <select
-              className="project-select"
-              value={active.id}
-              onChange={(event) => selectProject(event.target.value)}
-              aria-label="Current project"
-            >
-              {projects.map((project) => (
-                <option key={project.id} value={project.id}>
-                  {project.name}
-                </option>
-              ))}
-            </select>
+            <div className="project-picker">
+              <button
+                type="button"
+                className="project-picker-btn"
+                aria-haspopup="listbox"
+                aria-expanded={projectListOpen}
+                aria-controls="project-switcher-list"
+                aria-activedescendant={
+                  projectListOpen ? `project-option-${projectCursor}` : undefined
+                }
+                title={`${active.name} — switch project`}
+                onClick={() =>
+                  projectListOpen ? setProjectListOpen(false) : openProjectList()
+                }
+                onKeyDown={(event) => {
+                  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                    event.preventDefault();
+                    if (!projectListOpen) {
+                      openProjectList();
+                      return;
+                    }
+                    const delta = event.key === 'ArrowDown' ? 1 : -1;
+                    setProjectCursor((index) =>
+                      Math.min(Math.max(0, projects.length - 1), Math.max(0, index + delta)),
+                    );
+                  } else if (event.key === 'Enter' && projectListOpen) {
+                    event.preventDefault();
+                    const target = projects[projectCursor];
+                    if (target) pickProject(target.id);
+                  } else if (event.key === 'Escape' && projectListOpen) {
+                    // Close only the picker; stop the global Escape handler
+                    // from also clearing the canvas selection.
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setProjectListOpen(false);
+                  } else if (event.key === 'Tab' && projectListOpen) {
+                    setProjectListOpen(false);
+                  }
+                }}
+              >
+                <span className="project-picker-name">{active.name}</span>
+                <IconChevronDown size={12} className="project-picker-chevron" />
+              </button>
+              {projectListOpen && (
+                <>
+                  <div className="menu-scrim" onClick={() => setProjectListOpen(false)} />
+                  <div
+                    className="project-menu"
+                    id="project-switcher-list"
+                    role="listbox"
+                    aria-label="Switch project"
+                  >
+                    {projects.map((project, index) => (
+                      <button
+                        type="button"
+                        key={project.id}
+                        id={`project-option-${index}`}
+                        role="option"
+                        aria-selected={project.id === active.id}
+                        className={[
+                          'project-option',
+                          project.id === active.id ? 'is-active' : '',
+                          index === projectCursor ? 'is-cursor' : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' ')}
+                        onMouseDown={(event) => event.preventDefault()}
+                        onMouseEnter={() => setProjectCursor(index)}
+                        onClick={() => pickProject(project.id)}
+                        title={project.description || project.name}
+                      >
+                        <span className="project-option-name">{project.name}</span>
+                        <span className="project-option-meta">
+                          {project.nodes.length}{' '}
+                          {project.nodes.length === 1 ? 'node' : 'nodes'} · updated{' '}
+                          {formatProjectDate(project.updatedAt)}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
           ) : (
             <span className="project-none">No project open</span>
           )}
@@ -675,6 +772,16 @@ export function Sidebar() {
                         }}
                       >
                         <IconFolder size={13} /> Open data folder
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          openChangelogSheet();
+                          setSettingsOpen(false);
+                        }}
+                      >
+                        <IconHelp size={13} /> What&apos;s new
                       </button>
                     </>
                   ) : (

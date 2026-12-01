@@ -1,4 +1,6 @@
-import { useEffect } from 'react';
+import { TestingWorkspace } from './TestingWorkspace';
+import { isVsCodeWebview } from './vscodeBridge';
+import { useEffect, useState } from 'react';
 import { ReactFlowProvider } from '@xyflow/react';
 import { getRootNode } from '../core/graph';
 import { useGuideStore } from '../state/guideStore';
@@ -10,6 +12,7 @@ import { DialogHost } from './DialogHost';
 import { Guide } from './Guide';
 import { ImageViewer } from './ImageViewer';
 import { MarkdownEditor } from './MarkdownEditor';
+import { ChangelogSheet } from './ChangelogSheet';
 import { PropertiesPanel } from './PropertiesPanel';
 import { ShareDialog } from './ShareDialog';
 import { Sidebar } from './Sidebar';
@@ -17,10 +20,12 @@ import { Toasts } from './Toasts';
 import { IconPanelLeft } from './icons';
 
 export default function App() {
+  const [testing, setTesting] = useState(false);
   const init = useFlowStore((state) => state.init);
   const status = useFlowStore((state) => state.status);
   const sidebarOpen = useFlowStore((state) => state.sidebarOpen);
   const toggleSidebar = useFlowStore((state) => state.toggleSidebar);
+  const hideProperties = useFlowStore((state) => state.view === 'reader');
   const hasSelection = useFlowStore(
     (state) =>
       state.selectedNodeId !== null ||
@@ -34,6 +39,7 @@ export default function App() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (testing) return;
       const target = event.target as HTMLElement | null;
       if (
         target &&
@@ -59,12 +65,17 @@ export default function App() {
           state.closeMarkdownEditor();
           return;
         }
+        if (state.changelogSheetOpen) {
+          state.closeChangelogSheet();
+          return;
+        }
         state.closeDialog();
         state.closeConnectionMenu();
         state.selectNode(null);
         return;
       }
 
+      if (state.view === 'reader') return;
       if (event.key !== 'Delete' && event.key !== 'Backspace') return;
       if (state.dialog || state.connectionMenu) return;
 
@@ -111,7 +122,7 @@ export default function App() {
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('beforeunload', onBeforeUnload);
     };
-  }, []);
+  }, [testing]);
 
   if (status === 'loading') {
     return (
@@ -126,11 +137,16 @@ export default function App() {
 
   return (
     <ReactFlowProvider>
+      {isVsCodeWebview() && <nav className="workspace-switch" aria-label="Workspace">
+        <button aria-pressed={!testing} onClick={() => setTesting(false)}>Documentation</button>
+        <button aria-pressed={testing} onClick={() => setTesting(true)}>Testing</button>
+      </nav>}
+      {testing ? <TestingWorkspace /> : <>
       <div
         className={[
           'app',
           sidebarOpen ? '' : 'is-sidebar-collapsed',
-          hasSelection ? '' : 'is-no-properties',
+          hasSelection && !hideProperties ? '' : 'is-no-properties',
           guideActive ? 'guide-active' : '',
         ]
           .filter(Boolean)
@@ -138,7 +154,7 @@ export default function App() {
       >
         <Sidebar />
         <CanvasArea />
-        <PropertiesPanel />
+        {!hideProperties && <PropertiesPanel />}
         {!sidebarOpen && (
           <button
             type="button"
@@ -159,7 +175,9 @@ export default function App() {
       <CommandPalette />
       <MarkdownEditor />
       <ImageViewer />
+      <ChangelogSheet />
       <Guide />
+      </>}
     </ReactFlowProvider>
   );
 }

@@ -1,6 +1,6 @@
 {
   "name": "flow-docs",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "private": true,
   "displayName": "Flow Docs - Visual Project Documentation",
   "publisher": "UmeshSingh",
@@ -34,6 +34,10 @@
       {
         "command": "flow.openDataFolder",
         "title": "Flow: Open Data Folder"
+      },
+      {
+        "command": "flow.showChangelog",
+        "title": "Flow: Show Changelog"
       },
       {
         "command": "flow.linkWorkspace",

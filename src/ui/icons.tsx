@@ -33,6 +33,14 @@ export function IconChevronRight(props: IconProps) {
   );
 }
 
+export function IconChevronDown(props: IconProps) {
+  return (
+    <svg {...iconProps(props)}>
+      <path d="M3.5 6L8 10.5 12.5 6" />
+    </svg>
+  );
+}
+
 export function IconMore(props: IconProps) {
   return (
     <svg {...iconProps(props)}>

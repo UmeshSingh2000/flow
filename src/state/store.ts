@@ -49,7 +49,7 @@ export type SaveState = 'saved' | 'saving' | 'error';
 export type Tone = 'info' | 'error';
 
 /** How the current project is presented: the spatial map plus readable alternatives. */
-export type MapView = 'canvas' | 'table' | 'board' | 'docs';
+export type MapView = 'canvas' | 'table' | 'board' | 'docs' | 'reader';
 
 const VIEW_KEY = 'flow-view';
 export type Theme = 'light' | 'dark';
@@ -63,6 +63,7 @@ const THEME_KEY = 'flow-theme';
  */
 export interface ThemeBootstrap {
   supportsDocumentHistory?: boolean;
+  supportsTesting?: boolean;
   theme: Theme | null;
   hostTheme: Theme;
   /** Set when activation refreshed the stable CLI copy to a new version. */
@@ -181,7 +182,7 @@ export function applyTheme(theme: Theme): void {
 function readView(): MapView {
   try {
     const stored = window.localStorage.getItem(VIEW_KEY);
-    if (stored === 'table' || stored === 'board' || stored === 'docs') return stored;
+    if (stored === 'table' || stored === 'board' || stored === 'docs' || stored === 'reader') return stored;
   } catch {
     /* storage unavailable */
   }
@@ -260,6 +261,8 @@ export interface FlowStore {
   markdownEditorNodeId: string | null;
   /** Image opened in the lightbox, if any. */
   imageViewer: { nodeId: string; imageId: string } | null;
+  /** Whether the changelog ("What's new") sheet is open. */
+  changelogSheetOpen: boolean;
 
   init(): Promise<void>;
 
@@ -332,6 +335,8 @@ export interface FlowStore {
   createNodeWithImages(position: Point, images: NodeImage[]): string | null;
   openImageViewer(nodeId: string, imageId: string): void;
   closeImageViewer(): void;
+  openChangelogSheet(): void;
+  closeChangelogSheet(): void;
 
   restoreRevision(project: Project): void;
   exportBackup(scope: 'project' | 'workspace'): void;
@@ -457,6 +462,7 @@ export const useFlowStore = create<FlowStore>()((set, get) => {
     });
   };
 
+  const initialView = readView();
   return {
     status: 'loading',
     storageKind: '…',
@@ -477,8 +483,9 @@ export const useFlowStore = create<FlowStore>()((set, get) => {
     connectionMenu: null,
     markdownEditorNodeId: null,
     imageViewer: null,
-    view: readView(),
-    sidebarOpen: true,
+    changelogSheetOpen: false,
+    view: initialView,
+    sidebarOpen: initialView !== 'reader',
     commandPaletteOpen: false,
     cliUpdateVersion: readCliUpdateVersion(),
 
@@ -778,7 +785,7 @@ export const useFlowStore = create<FlowStore>()((set, get) => {
     restoreRevision(project) {
       if (active()?.id !== project.id) return;
       set({ selectedNodeId: null, selectedConnectionId: null, expandedIds: allNodesExpanded([project]),
-        markdownEditorNodeId: null, imageViewer: null, dialog: null, connectionMenu: null });
+        markdownEditorNodeId: null, imageViewer: null, changelogSheetOpen: false, dialog: null, connectionMenu: null });
       apply({ ...project, updatedAt: now() });
     },
 
@@ -1128,8 +1135,9 @@ export const useFlowStore = create<FlowStore>()((set, get) => {
     },
 
     setView(view) {
+      if (get().view === view) return;
       writeView(view);
-      set({ view });
+      set(view === 'reader' ? { view, sidebarOpen: false } : { view });
     },
 
     openInCanvas(nodeId) {
@@ -1198,6 +1206,14 @@ export const useFlowStore = create<FlowStore>()((set, get) => {
 
     closeImageViewer() {
       set({ imageViewer: null });
+    },
+
+    openChangelogSheet() {
+      set({ changelogSheetOpen: true });
+    },
+
+    closeChangelogSheet() {
+      set({ changelogSheetOpen: false });
     },
 
     createNodeFromConnection(type) {

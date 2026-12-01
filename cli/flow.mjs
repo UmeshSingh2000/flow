@@ -21,6 +21,7 @@ const {
   NODE_TYPE_NAMES,
   CONNECTION_TYPE_NAMES,
   SKILL_MARKDOWN,
+  TESTING_INSTRUCTIONS,
   FLOW_HELP_COMMAND,
 } = require('../src/extension/claudeIntegration.cjs');
 
@@ -464,7 +465,32 @@ const PLAN_OP_SCHEMA = {
   required: ['op'],
 };
 
+const testString = { type: 'string' };
+const caseKey = { type: 'string', description: 'Stable workspace-local test case key.' };
+function testingTool(name, description, properties, required) {
+  return { name, description, inputSchema: { type: 'object', properties, required, additionalProperties: false } };
+}
+const androidCaseSchema = {
+  type: 'object', additionalProperties: false,
+  properties: Object.fromEntries(Object.entries(require('../src/extension/androidCaseFields.json')).map(([name, [label, example]]) =>
+    [name, { type: 'string', maxLength: 4000, description: label + '. Example: ' + example }])),
+};
+const TEST_COMMANDS = new Map([
+  ['flow_list_test_cases', 'test-list'], ['flow_get_test_case', 'test-get'],
+  ['flow_upsert_test_case', 'test-upsert'], ['flow_record_test_result', 'test-result'],
+]);
 const MCP_TOOLS = [
+  testingTool('flow_list_test_cases', 'List Testing workspace cases and latest status.', {}, []),
+  testingTool('flow_get_test_case', 'Read test steps, expected result, revision and observed run history.', { key: caseKey }, ['key']),
+  testingTool('flow_upsert_test_case', 'Create or revise a local test node. Write ordered Markdown steps, an observable expected result, and a case-specific runPrompt for the copy button.',
+    { key: caseKey, title: testString, runPrompt: { type: 'string', maxLength: 4000, description: 'Write a brief execution prompt naming the interaction and visible evidence to check. Use only facts from this case.' }, android: androidCaseSchema, steps: testString, expected: testString }, ['key', 'title', 'steps', 'expected']),
+  testingTool('flow_android_action', 'Perform one local Android UI testing action. List devices first and select the intended serial. Inspect reads the Android UI hierarchy. Use observed evidence when recording results.',
+    { action: { type: 'string', enum: ['devices', 'launch', 'inspect', 'tap', 'swipe', 'text', 'back'] },
+      device: testString, package: testString, text: testString,
+      x: { type: 'integer' }, y: { type: 'integer' }, endX: { type: 'integer' }, endY: { type: 'integer' } }, ['action']),
+  testingTool('flow_record_test_result', 'Append the observed result to the tested revision. Use a new runId per execution and reuse it for retries. Write actual observations as Markdown. Record blocked and the reason if the case cannot be performed.',
+    { key: caseKey, revision: { type: 'integer' }, runId: testString, device: testString, actual: testString,
+      status: { type: 'string', enum: ['passed', 'failed', 'blocked'] } }, ['key', 'revision', 'runId', 'device', 'actual', 'status']),
   {
     name: 'flow_status',
     description:
@@ -547,6 +573,11 @@ async function runMcp(workspace) {
   };
 
   const toolCall = async (name, args) => {
+    if (name === 'flow_android_action') {
+      const result = await require('../src/extension/androidTesting.cjs').androidAction(args);
+      return { response: { ok: true, result } };
+    }
+    if (TEST_COMMANDS.has(name)) return call(TEST_COMMANDS.get(name), args, { workspace });
     if (name === 'flow_status') return call('status', {}, { workspace });
     if (name === 'flow_list_nodes') {
       return call(
@@ -596,6 +627,7 @@ async function runMcp(workspace) {
         mcpResponse(id, {
           protocolVersion: '2024-11-05',
           capabilities: { tools: {} },
+          instructions: TESTING_INSTRUCTIONS,
           serverInfo: { name: 'flow', version: VERSION },
         }),
       );

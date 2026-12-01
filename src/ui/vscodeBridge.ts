@@ -253,6 +253,77 @@ export function loadTokenHarborUsage(
   });
 }
 
+/* --------------------------------------------------------------- Changelog */
+
+interface PendingChangelogRequest {
+  resolve: (markdown: string) => void;
+  reject: (error: unknown) => void;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+const CHANGELOG_TIMEOUT_MS = 10_000;
+const pendingChangelogRequests = new Map<string, PendingChangelogRequest>();
+let changelogRequestCounter = 0;
+let changelogListenerInstalled = false;
+let changelogCache: string | null = null;
+
+function ensureChangelogListener(): void {
+  if (changelogListenerInstalled) return;
+  changelogListenerInstalled = true;
+  subscribeHostMessages((data) => {
+    if (data.type !== 'flow:changelogContent' && data.type !== 'flow:changelogError') {
+      return;
+    }
+    const requestId = typeof data.requestId === 'string' ? data.requestId : '';
+    const pending = pendingChangelogRequests.get(requestId);
+    if (!pending) return;
+    pendingChangelogRequests.delete(requestId);
+    clearTimeout(pending.timer);
+    if (data.type === 'flow:changelogError') {
+      pending.reject(
+        new Error(
+          typeof data.error === 'string' && data.error
+            ? data.error
+            : 'Could not load the changelog.',
+        ),
+      );
+      return;
+    }
+    const markdown = typeof data.markdown === 'string' ? data.markdown : '';
+    changelogCache = markdown;
+    pending.resolve(markdown);
+  });
+}
+
+/**
+ * Reads the packaged CHANGELOG.md through the extension host; the webview
+ * cannot read extension files itself. The result is cached for the session.
+ */
+export function loadChangelog(): Promise<string> {
+  if (changelogCache !== null) return Promise.resolve(changelogCache);
+  const api = getVsCodeApi();
+  if (!api) {
+    return Promise.reject(
+      new Error('The changelog is available inside the VS Code extension.'),
+    );
+  }
+  ensureChangelogListener();
+  changelogRequestCounter += 1;
+  const requestId = `changelog_${Date.now().toString(36)}_${changelogRequestCounter}`;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      pendingChangelogRequests.delete(requestId);
+      reject(
+        new Error(
+          'The Flow extension host did not respond. Reload the VS Code window and try again.',
+        ),
+      );
+    }, CHANGELOG_TIMEOUT_MS);
+    pendingChangelogRequests.set(requestId, { resolve, reject, timer });
+    api.postMessage({ type: 'flow:changelogRead', requestId });
+  });
+}
+
 export function initThemeBridge(): void {
   const api = getVsCodeApi();
   if (!api) return; // plain browser: localStorage path already handles this.

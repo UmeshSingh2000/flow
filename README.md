@@ -10,7 +10,7 @@ without installing anything, or launch the compact editor on the landing page.
 Both use the same editor as the VS Code extension. Browser projects stay in
 that browser’s IndexedDB. To move a map into VS Code, export and import a JSON
 backup. Install the extension for workspace source checks, local Git history,
-CLI/MCP tools, and read-only LAN sharing.
+CLI/MCP tools, Android testing, and read-only LAN sharing.
 
 [Website](https://flow-blush-two.vercel.app/) · [Documentation](https://flow-blush-two.vercel.app/docs/) · [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=UmeshSingh.flow-docs)
 
@@ -23,7 +23,7 @@ npm run dev        # http://localhost:5173
 
 Edit `website/index.html` and `website/landing.css` for the public site.
 The user guide lives in `website/docs/index.html` and is served at `/docs/`.
-The homepage includes an interactive source-review example, a Canvas/Table/Board/Docs
+The homepage includes an interactive source-review example, a Canvas/Table/Board/Docs/Reader
 view switcher, and a Claude Code skill and MCP walkthrough. GSAP animations
 respect reduced-motion preferences. The full browser editor is served at
 `/app/`; the embedded editor loads on demand.
@@ -68,6 +68,9 @@ remembers that choice in extension state.
 - Other users install it with `code --install-extension flow-<version>.vsix`, or
   from the Marketplace after publishing with
   `npx @vscode/vsce publish -p <PAT>`.
+- Release notes live in [`CHANGELOG.md`](./CHANGELOG.md) at the repository root.
+  `vsce` packages it into every build, and **Flow: Show Changelog** opens it
+  inside VS Code. Update the changelog when you cut a release.
 - The terminal CLI and Claude integration are installed from inside the extension
   with **Flow: Set Up Everything (CLI + Claude)**, so users do not need to clone
   this repository. The individual installer commands remain available.
@@ -299,7 +302,7 @@ available:
 flow install-skill
 ```
 
-The server exposes `flow_status`, `flow_list_nodes`, `flow_get_node`, and
+For documentation, the server exposes `flow_status`, `flow_list_nodes`, `flow_get_node`, and
 `flow_apply_plan` (dry-run by default) over stdio. An apply response includes
 `createdNodes` with the stable `nodeId` of every node the plan created, so an agent
 can immediately read or reference new nodes by id. `flow_get_node` accepts either
@@ -340,6 +343,21 @@ is connected and `/flow-help` to list the terminal commands.
 - If Flow is closed, writes are queued in the app-data directory, not in the repo.
 - Every real apply first writes a portable backup under `<appdata>/backups/`.
 
+## Local Android testing with Claude
+
+Open a folder in VS Code, run **Flow: Open**, and switch from **Documentation** to **Testing**. Select **New test case** to enter a title, steps and expected result, or use the Flow MCP connection in Claude Code. The Testing sidebar includes these example prompts.
+
+1. **Create a case.** “In Flow Testing, create a case called Open Settings. Start on the home screen, tap Settings, and expect the Settings screen to appear.”
+2. **Run the case.** “Run the Open Settings case on my connected Android device. Record what appeared after each step and mark the case passed, failed, or blocked in Flow.”
+
+Cases can also specify the app package and build, starting screen, device and Android configuration, preconditions, test data, UI selectors and cleanup. Each run keeps the setup from its tested revision.
+
+Install the app on an authorized USB device or local Android emulator and put `adb` on the MCP process’s PATH. Claude can list devices, launch the app, inspect the UI hierarchy, tap, swipe, enter text and press Back. Select the case to see the device, time, tested revision and Markdown observations for each run.
+
+The testing tools are `flow_upsert_test_case`, `flow_list_test_cases`, `flow_get_test_case`, `flow_android_action` and `flow_record_test_result`. Flow stores cases under `testing/<workspace-key>/` in local app data, outside documentation backups and LAN shares. Tool results are visible to your Claude client. The testing skill directs Claude to treat the repository as read-only, avoid Git pushes, and ask you to perform dangerous commands or irreversible device actions yourself.
+
+If Testing times out after an update, run **Developer: Reload Window** and reopen Flow. Restart Claude Code to discover updated tools.
+
 ## Features
 
 | Area | Features |
@@ -347,9 +365,10 @@ is connected and `/flow-help` to list the terminal commands.
 | Projects | Create, rename, switch, and delete projects; project deletion requires confirmation. Each project has a protected root node and optional description. |
 | Nodes and hierarchy | Create nodes at the root or as children, edit their title/type/description, drag them on the canvas, duplicate them, and re-parent them. Every node shows its stable ID on the card and in Properties; click or copy it to use with the CLI/MCP. Nest to any depth; the tree supports expand/collapse and search by title, description, or node ID. Deletion explains descendant handling and requires confirmation; deleted nodes, connections, and projects can be undone for 10 seconds from the toast. |
 | Documentation | Eight structured fields (purpose, inputs, outputs, preconditions, behavior, success/failure result, notes), a description, and per-node Markdown with a rendered preview and full-screen Write/Preview editor. Code fences annotated with a repository file and line range become links that open the file in VS Code and select those lines. |
+| Testing (VS Code) | Create local cases, filter by title, key or status, and compare expected and actual results across Android test runs. |
 | Images | Attach up to six images to a node through the properties panel or by dropping files on a node. Dropping onto empty canvas creates a node named after the image. Cards show thumbnails; select one to open the full-screen viewer. |
 | Connections | Connect any two nodes—including across branches—by dragging between handles. Drop a connector on empty canvas to create a connected node. Connections can have a relationship type and label; select or hover one to remove it. Self-connections and duplicate connections of the same type are rejected. |
-| Views | Switch between the interactive **Canvas**, sortable **Table**, type-grouped **Board**, and Markdown-focused **Docs** views. Selecting nodes is synchronized; double-click an item in Table, Board, or Docs to locate it on the canvas. |
+| Views | Switch between the interactive **Canvas**, sortable **Table**, type-grouped **Board**, project-wide **Docs**, and page-by-page **Reader** views. Reader includes page search, heading navigation, and Markdown editing. Selecting nodes is synchronized; double-click an item in Table, Board, or Docs to locate it on the canvas. |
 | Canvas | Pan, zoom, fit-to-view, use the minimap and dotted grid, drag nodes, and select nodes or connections. Selecting a tree item selects and centres that node on the canvas. |
 | Command palette | Open **Commands** or press `Ctrl+K` (Windows/Linux) or `⌘K` (macOS) to search commands and nodes, create or edit items, connect nodes, switch views and themes, navigate, and manage backups. |
 | Appearance and layout | Light and dark themes; collapse the sidebar and let the canvas reclaim space when the properties panel is closed. |

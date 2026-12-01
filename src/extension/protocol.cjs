@@ -22,6 +22,7 @@ const RESULT_RETENTION_MS = 24 * 60 * 60 * 1000;
 const RESULT_KEEP = 100;
 
 const COMMANDS = new Set([
+  'test-list', 'test-get', 'test-upsert', 'test-result',
   'ping',
   'open',
   'status',
