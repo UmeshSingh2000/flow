@@ -27,6 +27,16 @@ button{font:inherit;cursor:pointer}button:focus-visible,summary:focus-visible{ou
 .sample-log ol{padding-left:20px;margin-bottom:0}.sample-log li{list-style:disc;border-left:1px solid #62786a;padding:0 0 12px 16px}.sample-log li::marker{color:#add7b6}.sample-log li:last-child{padding-bottom:0}.revision-story .sample-log p{color:#c6d2c8;margin:4px 0 0}
 @media(max-width:740px){.revision-story{grid-template-columns:1fr;gap:24px}.sample-path{flex-direction:column;align-items:flex-start}.view-controls{padding:10px 4px}.view-controls button{padding:8px 12px}}
 
+/* Mock of the read-only share page: project title, view-tab row, guest canvas. */
+.share-titlebar{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 18px;background:#f5f7f3;border-bottom:1px solid var(--line);font-size:14px}
+.share-titlebar span{font:11px ui-monospace,monospace;color:#526156;border:1px solid #b9c6b9;border-radius:4px;padding:3px 8px;letter-spacing:.08em}
+.share-tabs{display:flex;flex-wrap:wrap;gap:4px;padding:10px 14px;border-bottom:1px solid var(--line)}
+.share-tabs b{font-weight:500;font-size:13px;color:var(--muted);padding:6px 12px;border-radius:5px}
+.share-tabs .is-active{background:var(--green);color:white}
+.share-pane{padding:clamp(18px,4vw,34px)}
+.share-pane p{margin:16px 0 0;color:var(--muted);line-height:1.6}
+@media(max-width:740px){.share-tabs{padding:8px 6px}.share-tabs b{flex:1;text-align:center;padding:6px 8px}}
+
 .claude-feature{display:grid;grid-template-columns:1fr 1fr;gap:8%;align-items:center;border-top:1px solid var(--line);padding:54px 0}
 .claude-feature p:not(.eyebrow){line-height:1.65;color:var(--muted)}.claude-feature a{color:var(--green);font-weight:600}
 .claude-example{background:#eff1e9;border:1px solid var(--line);border-radius:12px;padding:clamp(20px,3vw,36px)}

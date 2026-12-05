@@ -34,7 +34,16 @@ declare global {
   }
 }
 
+export interface ShareComment {
+  id: string;
+  nodeId: string;
+  text: string;
+  author: string;
+  createdAt: string;
+}
+
 export type ShareEvent =
+  | { kind: 'comment'; shareId: string; comment: ShareComment }
   | { kind: 'ended'; shareId: string; reason: string }
   | { kind: 'error'; shareId: string; message: string };
 
@@ -84,6 +93,17 @@ function ensureListener(): void {
             typeof data.error === 'string' ? data.error : 'Sharing failed.',
           ),
         );
+      }
+      return;
+    }
+
+    if (data.type === 'flow:shareComment' && typeof data.shareId === 'string' &&
+        data.comment && typeof data.comment === 'object') {
+      const comment = data.comment as ShareComment;
+      if (typeof comment.id === 'string' && typeof comment.nodeId === 'string' &&
+          typeof comment.text === 'string' && typeof comment.author === 'string' &&
+          typeof comment.createdAt === 'string') {
+        for (const handler of eventHandlers) handler({ kind: 'comment', shareId: data.shareId, comment });
       }
       return;
     }

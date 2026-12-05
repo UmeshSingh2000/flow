@@ -55,9 +55,9 @@ session.ts      Unchanged</pre></div>
 <div id="sample-reader" class="view-page" hidden><h3>Payments</h3><p>Checkout / Payments</p><blockquote><strong>Declined charges</strong><br>Keep the order unpaid and preserve the cart. The customer can retry with another payment method.</blockquote><a href="./docs/#reader">Browse documentation in Reader →</a></div>
 </div></section>
 <section class="claude-feature" id="claude" aria-labelledby="claude-title">
-<div><h2 id="claude-title">Use Flow with Claude Code</h2>
-<p>The Flow skill teaches Claude how to document a codebase as nodes and connections. The Model Context Protocol (MCP) server gives Claude tools to read your existing map and propose edits to the project linked to your workspace.</p>
-<a href="./docs/#claude">Set up Claude Code with Flow →</a></div>
+<div><h2 id="claude-title">Use Flow with your coding assistant</h2>
+<p>The Flow skill teaches Claude Code or Codex how to document a codebase as nodes and connections. The Model Context Protocol (MCP) server gives the assistant tools to read your existing map and propose edits to the project linked to your workspace.</p>
+<a href="./docs/#claude">Set up Claude Code or Codex with Flow →</a></div>
 <div class="claude-example"><small>Example prompt</small>
 <blockquote>“Read the Checkout node and check how it uses Payments. Preview an update to the map with the files you used. Wait for me to review it before applying.”</blockquote>
 <p><code>flow_get_node</code> reads the current documentation. <code>flow_apply_plan</code> previews the proposed changes by default. Ask Claude to apply the plan when it looks right.</p></div>
@@ -66,6 +66,8 @@ session.ts      Unchanged</pre></div>
 <div class="sample-log"><small>Open Settings / Example run</small><ol><li><strong>Expected</strong><p>The Settings screen opens.</p></li><li><strong>Actual · Failed</strong><p>After tapping Settings, the home screen remained visible.</p></li></ol></div></section>
 <section class="revision-story" aria-labelledby="revisions"><div><h2 id="revisions">Documentation history</h2><p>A teammate remembers that Checkout used to handle declined cards differently. Open History and compare the earlier explanation with today’s map before deciding whether to restore it.</p><a href="./docs/#history">Read the recovery guide →</a></div>
 <div class="sample-log"><small>Checkout / History</small><ol><li><strong>Edit “Payments” failure behavior</strong><p>Keep the cart when a payment is declined.</p></li><li><strong>Connect Checkout → Payments</strong><p>Record which module authorizes the order.</p></li><li><strong>Add node “Checkout”</strong><p>Describe where order submission begins.</p></li></ol></div></section>
-</main><footer><span>Flow for VS Code</span><a href="./docs/#share">Sharing</a><a href="./docs/#terminal">CLI reference</a><a href="./docs/">Documentation →</a></footer>
+<section class="revision-story" aria-labelledby="share-title"><div><h2 id="share-title">Walk a teammate through the live map</h2><p>Open the project menu, choose <strong>Share read-only…</strong>, and send the link and password. Your teammate explores the same project in a browser while you keep editing. The five view tabs sit on a row beneath the project title — Canvas, Table, Board, Docs and Reader — and on a narrow screen the <strong>Structure</strong> button opens the project tree.</p><a href="./docs/#share">Read the sharing guide →</a></div>
+<div class="view-window"><div class="share-titlebar"><strong>Checkout</strong><span>Read-only</span></div><div class="share-tabs"><b class="is-active">Canvas</b><b>Table</b><b>Board</b><b>Docs</b><b>Reader</b></div><div class="share-pane"><div class="sample-path"><b>Checkout</b><span>calls →</span><b>Payments</b><span>depends on →</span><b>Auth</b></div><p>Guests follow the same nodes and connections while the host keeps editing. Selecting a node reveals its Markdown with <strong>Expand</strong> and <strong>Copy source</strong> actions.</p></div></div></section>
+</main><footer><span>Flow for VS Code</span><a href="./docs/#share">Sharing</a><a href="./docs/#clean">Uninstall Flow</a><a href="./docs/#terminal">CLI reference</a><a href="./docs/">Documentation →</a></footer>
 <script type="module" src="./landing.js"></script>
 </body></html>

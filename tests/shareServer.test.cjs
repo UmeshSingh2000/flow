@@ -236,3 +236,23 @@ test('stopping a share removes its snapshot and shuts the listener down', async 
   }
   assert.ok(status === 410 || status === 0, `unexpected status ${status}`);
 });
+
+test('authenticated guests can send node comments to the owner', async t => {
+  const server = createServer();
+  t.after(() => server.dispose());
+  const received = [];
+  const owner = { webview: { postMessage: async message => { received.push(message); return true; } } };
+  const share = await server.start({ snapshot: makeSnapshot(), password: 'secret', owner });
+  const url = 'http://127.0.0.1:' + share.port + '/api/shares/' + share.shareId + '/comments';
+  const send = (password, body) => fetch(url, { method: 'POST', headers: {
+    'Content-Type': 'application/json', 'X-Flow-Share-Key': password,
+  }, body: JSON.stringify(body) });
+  assert.equal((await send('wrong', { nodeId: 'root', text: 'Hello', author: 'Guest' })).status, 401);
+  assert.equal((await send('secret', { nodeId: 'unknown', text: 'Hello', author: 'Guest' })).status, 400);
+  assert.equal((await send('secret', { nodeId: 'root', text: '   ', author: 'Guest' })).status, 400);
+  assert.equal((await send('secret', { nodeId: 'root', text: 'Hello', author: 'Alex' })).status, 201);
+  assert.equal(received.length, 1);
+  assert.equal(received[0].comment.text, 'Hello');
+  assert.equal(received[0].comment.nodeId, 'root');
+  assert.equal(received[0].comment.author, 'Alex');
+});

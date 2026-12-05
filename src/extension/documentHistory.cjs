@@ -76,12 +76,14 @@ function createDocumentHistory(dataDir) {
     }
     throw new Error('Concurrent Git updates prevented this checkpoint.');
   }
-  return (id, backup, seed = false) => {
+  const enqueue = (id, backup, seed = false) => {
     const previous = pending.get(id) || Promise.resolve();
     const task = previous.catch(() => {}).then(() => record(id, backup, seed));
     pending.set(id, task);
     return task.finally(() => { if (pending.get(id) === task) pending.delete(id); });
   };
+  enqueue.flush = () => Promise.all(pending.values());
+  return enqueue;
 }
 
 async function readHistory(dataDir, id, revision) {

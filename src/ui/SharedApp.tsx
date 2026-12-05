@@ -5,11 +5,16 @@ import { countLinks } from '../core/graph';
 import type { Project } from '../core/types';
 import { validateBackup } from '../core/validation';
 import { fetchShareSnapshot, type ShareBootstrap } from './shareBridge';
+import { buildRows, searchRows } from './views/rows';
+import type { MapView } from '../state/store';
+import { ProjectViewSwitch, ProjectViews } from './views/ProjectViews';
 import { SharedCanvas } from './SharedCanvas';
 import {
   SharedImageViewer,
+  SharedMarkdownSheet,
   SharedProperties,
   type SharedImageViewerState,
+  type SharedMarkdownViewerState,
 } from './SharedProperties';
 import { SharedTree } from './SharedTree';
 import { IconLink } from './icons';
@@ -45,6 +50,14 @@ export function SharedApp({ bootstrap }: { bootstrap: ShareBootstrap }) {
   const [status, setStatus] = useState<ViewerStatus>({ kind: 'loading' });
   const [project, setProject] = useState<Project | null>(null);
   const [passwordInput, setPasswordInput] = useState('');
+  const [structureOpen, setStructureOpen] = useState(false);
+  const [view, setView] = useState<MapView>('canvas');
+  const [commentOpen, setCommentOpen] = useState(false);
+  const [commentAuthor, setCommentAuthor] = useState('');
+  const [commentText, setCommentText] = useState('');
+  const [commentStatus, setCommentStatus] = useState('');
+  const [commentSending, setCommentSending] = useState(false);
+  const [search, setSearch] = useState('');
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedConnectionId, setSelectedConnectionId] = useState<string | null>(
     null,
@@ -56,6 +69,8 @@ export function SharedApp({ bootstrap }: { bootstrap: ShareBootstrap }) {
   const [imageViewer, setImageViewer] = useState<SharedImageViewerState | null>(
     null,
   );
+  const [markdownViewer, setMarkdownViewer] =
+    useState<SharedMarkdownViewerState | null>(null);
   const [lastSync, setLastSync] = useState<Date | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
 
@@ -226,13 +241,13 @@ export function SharedApp({ bootstrap }: { bootstrap: ShareBootstrap }) {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || imageViewer) return;
+      if (event.key !== 'Escape' || imageViewer || markdownViewer) return;
       setSelectedNodeId(null);
       setSelectedConnectionId(null);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [imageViewer]);
+  }, [imageViewer, markdownViewer]);
 
   const submitPassword = (event: FormEvent) => {
     event.preventDefault();
@@ -250,6 +265,7 @@ export function SharedApp({ bootstrap }: { bootstrap: ShareBootstrap }) {
   };
 
   const selectAndFocus = (nodeId: string) => {
+    setStructureOpen(false);
     setSelectedNodeId(nodeId);
     setSelectedConnectionId(null);
     focusNonce.current += 1;
@@ -388,6 +404,10 @@ export function SharedApp({ bootstrap }: { bootstrap: ShareBootstrap }) {
 
   const selectedNode =
     project.nodes.find((node) => node.id === selectedNodeId) ?? null;
+  const readerRows = view === 'reader' ? searchRows(buildRows(project), search) : [];
+  const commentNode = view === 'reader'
+    ? (readerRows.find(row => row.node.id === selectedNodeId) ?? readerRows[0])?.node ?? null
+    : selectedNode;
   const selectedConnection =
     project.connections.find(
       (connection) => connection.id === selectedConnectionId,
@@ -399,10 +419,10 @@ export function SharedApp({ bootstrap }: { bootstrap: ShareBootstrap }) {
       <ReactFlowProvider>
         <div
           className={`app shared-viewer${
-            hasSelection ? '' : ' is-no-properties'
+            hasSelection && view !== 'reader' ? '' : ' is-no-properties'
           }`}
         >
-          <aside className="sidebar shared-sidebar">
+          <aside id="guest-structure" className={`sidebar shared-sidebar${structureOpen ? ' is-open' : ''}`}>
             <div className="brand">
               <div className="brand-mark" aria-hidden>
                 F
@@ -432,6 +452,8 @@ export function SharedApp({ bootstrap }: { bootstrap: ShareBootstrap }) {
                   <span className="section-count">{project.nodes.length}</span>
                 </div>
                 <SharedTree
+                  search={search}
+                  setSearch={setSearch}
                   project={project}
                   selectedNodeId={selectedNodeId}
                   onSelectNode={selectAndFocus}
@@ -462,6 +484,11 @@ export function SharedApp({ bootstrap }: { bootstrap: ShareBootstrap }) {
               </div>
               <div className="canvas-header-tools">
                 <span className="read-only-badge">Read-only</span>
+                <button type="button" className="btn" disabled={!commentNode}
+                  onClick={() => { setCommentStatus(''); setCommentOpen(true); }}>Comment on node</button>
+                <button type="button" className="btn guest-structure-toggle"
+                  aria-controls="guest-structure" aria-expanded={structureOpen}
+                  onClick={() => setStructureOpen(!structureOpen)}>Structure</button>
                 <div className="canvas-counts">
                   <span>
                     {project.nodes.length} node
@@ -477,7 +504,11 @@ export function SharedApp({ bootstrap }: { bootstrap: ShareBootstrap }) {
               </div>
             </header>
 
-            <SharedCanvas
+            <div className="shared-view-bar">
+              <ProjectViewSwitch view={view} setView={setView} />
+            </div>
+
+            {view === 'canvas' ? <SharedCanvas
               project={project}
               selectedNodeId={selectedNodeId}
               selectedConnectionId={selectedConnectionId}
@@ -491,10 +522,14 @@ export function SharedApp({ bootstrap }: { bootstrap: ShareBootstrap }) {
               }}
               focusRequest={focusRequest}
               theme={theme}
-            />
+            /> : (
+              <ProjectViews view={view} project={project} search={search} setSearch={setSearch} selectedNodeId={selectedNodeId}
+                selectNode={selectAndFocus}
+                openInCanvas={nodeId => { selectAndFocus(nodeId); setView('canvas'); }} />
+            )}
           </main>
 
-          <SharedProperties
+          {view !== 'reader' && <SharedProperties
             project={project}
             node={selectedNode}
             connection={selectedConnection}
@@ -502,14 +537,51 @@ export function SharedApp({ bootstrap }: { bootstrap: ShareBootstrap }) {
             onCloseConnection={() => setSelectedConnectionId(null)}
             onOpenNode={selectAndFocus}
             onOpenImage={(nodeId, imageId) => setImageViewer({ nodeId, imageId })}
-          />
+            onExpandMarkdown={(nodeId) => setMarkdownViewer({ nodeId })}
+          />}
         </div>
       </ReactFlowProvider>
+
+      {commentOpen && commentNode && (
+        <div className="sheet-scrim" onClick={() => !commentSending && setCommentOpen(false)}>
+          <section className="share-comment-dialog" role="dialog" aria-modal="true" aria-label="Comment on node"
+            onClick={event => event.stopPropagation()}>
+            <h2>Comment on {commentNode.title}</h2>
+            <p>Your comment is sent to the owner and kept while this Flow window is open.</p>
+            <label className="field"><span>Your name (optional)</span>
+              <input maxLength={80} value={commentAuthor} onChange={event => setCommentAuthor(event.target.value)} />
+            </label>
+            <label className="field"><span>Comment</span>
+              <textarea maxLength={2000} rows={5} value={commentText} onChange={event => setCommentText(event.target.value)} />
+            </label>
+            {commentStatus && <p role="status">{commentStatus}</p>}
+            <div className="share-gate-actions">
+              <button className="btn" disabled={commentSending} onClick={() => setCommentOpen(false)}>Cancel</button>
+              <button className="btn btn-primary" disabled={commentSending || !commentText.trim()} onClick={() => {
+                setCommentSending(true); setCommentStatus('');
+                void fetch(`${apiBase}/comments`, { method: 'POST', headers: {
+                  'Content-Type': 'application/json', 'X-Flow-Share-Key': keyRef.current,
+                }, body: JSON.stringify({ nodeId: commentNode.id, author: commentAuthor, text: commentText }) })
+                  .then(response => { if (!response.ok) throw new Error('Could not send the comment. Check the share and try again.');
+                    setCommentText(''); setCommentStatus('Comment sent to the owner.'); })
+                  .catch(error => setCommentStatus(error.message))
+                  .finally(() => setCommentSending(false));
+              }}>{commentSending ? 'Sending…' : 'Send comment'}</button>
+            </div>
+          </section>
+        </div>
+      )}
 
       <SharedImageViewer
         project={project}
         viewer={imageViewer}
         onClose={() => setImageViewer(null)}
+      />
+
+      <SharedMarkdownSheet
+        project={project}
+        viewer={markdownViewer}
+        onClose={() => setMarkdownViewer(null)}
       />
     </>
   );

@@ -6,6 +6,7 @@ const { CommandServer } = require('./commandServer.cjs');
 const protocol = require('./protocol.cjs');
 const installer = require('./installer.cjs');
 const setup = require('./setup.cjs');
+const clean = require('./clean.cjs');
 const quickAccess = require('./quickAccess.cjs');
 
 const THEME_STATE_KEY = 'flow.theme';
@@ -90,6 +91,8 @@ function activate(context) {
   let panel = null;
   let panelReady = null;
   let commandServer = null;
+  let cleanPromptOpen = false;
+  let cleaning = false;
   const pendingCommands = new Map();
   // Reverse file-to-node index for editor Quick Access. It is a cache derived
   // from the linked project, synchronized by the webview; the project itself
@@ -133,7 +136,7 @@ function activate(context) {
       supportsDocumentHistory: true,
       supportsTesting: true,
       workspace:
-        workspacePath && workspaceName
+        !cleaning && workspacePath && workspaceName
           ? {
               projectId: currentLinkedProjectId(),
               workspaceName,
@@ -710,7 +713,7 @@ function activate(context) {
             panelReady.done = true;
             panelReady.resolve();
           }
-          if (commandServer) void commandServer.drainQueue();
+          if (commandServer && !cleaning) void commandServer.drainQueue();
           return;
 
         case 'flow:workspaceProject': {
@@ -873,6 +876,7 @@ function activate(context) {
   }
 
   async function handleCommand(request) {
+    if (cleaning) return { ok: false, errors: ['Flow cleanup is in progress.'] };
     switch (request.command) {
       case 'test-list':
       case 'test-get':
@@ -1015,15 +1019,34 @@ function activate(context) {
 
   async function runSetup() {
     const channel = getSetupChannel();
+
+    // One command installs everything; the picker decides which assistants get
+    // the integration. Both come pre-selected, so Enter keeps the old behavior.
+    const picked = await vscode.window.showQuickPick(
+      setup.listAgents().map((agent) => ({ ...agent, picked: true })),
+      {
+        canPickMany: true,
+        title: 'Flow setup',
+        placeHolder:
+          'Install the terminal CLI, then choose the assistants to connect.',
+      },
+    );
+    const agents = (Array.isArray(picked) ? picked : [picked])
+      .filter(Boolean)
+      .map((item) => item.id);
+    if (agents.length === 0) return;
+
     channel.show(true);
     channel.appendLine('Flow setup started.');
     channel.appendLine(`Workspace: ${workspacePath || '(none)'}`);
     channel.appendLine(`App data: ${appDataDir}`);
+    channel.appendLine(`Assistants: ${agents.join(', ')}`);
 
     const result = await setup.setupAll({
       extensionPath: context.extensionPath,
       appDataDir,
       workspacePath,
+      agents,
       env: process.env,
       platform: process.platform,
       execFileImpl: require('child_process').execFile,
@@ -1038,6 +1061,9 @@ function activate(context) {
       }
     }
 
+    const metaById = new Map(
+      setup.listAgents().map((agent) => [agent.id, agent]),
+    );
     const lines = [];
     if (result.cli.ok) {
       lines.push(`Terminal CLI: installed at ${result.cli.shimPath}.`);
@@ -1064,42 +1090,49 @@ function activate(context) {
       );
     }
 
-    if (result.skill.ok) {
-      lines.push(
-        result.skillUpgraded
-          ? 'Claude skill: updated in the Claude configuration.'
-          : 'Claude skill: installed.',
-      );
-    } else if (result.skill.conflict) {
-      lines.push(
-        'Claude skill: skipped because existing files were not created by Flow.',
-      );
-    } else {
-      lines.push('Claude skill: failed.');
-    }
+    for (const agentId of result.agents) {
+      const meta = metaById.get(agentId);
+      const integration = result.integrations[agentId];
+      if (integration.install.ok) {
+        lines.push(
+          integration.upgraded
+            ? `${meta.label} ${meta.fileNoun}: updated.`
+            : `${meta.label} ${meta.fileNoun}: installed.`,
+        );
+      } else if (integration.conflict) {
+        lines.push(
+          `${meta.label} ${meta.fileNoun}: skipped because existing files were not created by Flow.`,
+        );
+      } else {
+        lines.push(`${meta.label} ${meta.fileNoun}: failed.`);
+      }
 
-    switch (result.mcp.status) {
-      case 'added':
-        lines.push('MCP: registered with Claude Code (user scope).');
-        break;
-      case 'already':
-        lines.push('MCP: already registered.');
-        break;
-      case 'claude-missing':
-        lines.push(
-          'MCP: Claude Code CLI not found; register later with the copied command.',
-        );
-        break;
-      case 'cli-missing':
-        lines.push('MCP: skipped because the terminal CLI was not installed.');
-        break;
-      case 'failed':
-        lines.push(
-          `MCP: registration failed. ${result.mcp.detail || 'Run the copied command manually.'}`,
-        );
-        break;
-      default:
-        break;
+      const mcp = integration.mcp;
+      switch (mcp.status) {
+        case 'added':
+          lines.push(`${meta.label} MCP: registered (user scope).`);
+          break;
+        case 'already':
+          lines.push(`${meta.label} MCP: already registered.`);
+          break;
+        case meta.missingStatus:
+          lines.push(
+            `${meta.label} MCP: the ${meta.label} CLI was not found; register later with the copied command.`,
+          );
+          break;
+        case 'cli-missing':
+          lines.push(
+            `${meta.label} MCP: skipped because the terminal CLI was not installed.`,
+          );
+          break;
+        case 'failed':
+          lines.push(
+            `${meta.label} MCP: registration failed. ${mcp.detail || 'Run the copied command manually.'}`,
+          );
+          break;
+        default:
+          break;
+      }
     }
 
     if (workspacePath) {
@@ -1112,14 +1145,17 @@ function activate(context) {
     channel.appendLine(lines.join('\n'));
     channel.appendLine('');
 
+    const pendingCommands = result.agents
+      .map((agentId) => result.integrations[agentId].mcp)
+      .filter(
+        (mcp) =>
+          mcp.command && mcp.status !== 'added' && mcp.status !== 'already',
+      )
+      .map((mcp) => mcp.command);
+
     const actions = [];
-    if (
-      result.mcp.command &&
-      result.mcp.status !== 'added' &&
-      result.mcp.status !== 'already'
-    ) {
-      actions.push('Copy MCP command');
-    }
+    if (pendingCommands.length === 1) actions.push('Copy MCP command');
+    if (pendingCommands.length > 1) actions.push('Copy MCP commands');
     if (result.cli.ok && !result.cli.onPath) actions.push('Copy PATH line');
     actions.push('Show details');
 
@@ -1128,7 +1164,9 @@ function activate(context) {
       ...actions,
     );
     if (choice === 'Copy MCP command') {
-      await vscode.env.clipboard.writeText(result.mcp.command);
+      await vscode.env.clipboard.writeText(pendingCommands[0]);
+    } else if (choice === 'Copy MCP commands') {
+      await vscode.env.clipboard.writeText(pendingCommands.join('\n'));
     } else if (choice === 'Copy PATH line') {
       await vscode.env.clipboard.writeText(result.cli.pathCommand);
     } else if (choice === 'Show details') {
@@ -1149,7 +1187,7 @@ function activate(context) {
     if (state.complete) return;
 
     const choice = await vscode.window.showInformationMessage(
-      'Set up the Flow terminal CLI and Claude Code integration automatically?',
+      'Set up the Flow terminal CLI and assistant integrations automatically?',
       'Set Up',
       'Not Now',
     );
@@ -1227,6 +1265,83 @@ function activate(context) {
     vscode.commands.registerCommand('flow.open', () => {
       openFlowPanel();
       void offerSetup();
+    }),
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('flow.clean', async () => {
+      if (cleanPromptOpen) return;
+      cleanPromptOpen = true;
+      let prepared = false;
+      let backupFolder;
+      try {
+        const choices = [
+          { title: 'Back Up and Keep Data', backup: true, keep: true },
+          { title: 'Keep Data', keep: true },
+          { title: 'Back Up and Delete Data', backup: true },
+          { title: 'Delete Data' },
+        ];
+        const choice = await vscode.window.showWarningMessage('Uninstall Flow and clean this installation?', {
+          modal: true,
+          detail: 'Removes the Flow extension, CLI, Claude skill, help command and MCP registration. Delete Data also erases all projects in this editor database, workspace links, history, test cases and saved backups. Close other Flow windows before continuing.',
+        }, ...choices);
+        if (!choice) return;
+        let destination;
+        if (choice.backup) {
+          const folders = await vscode.window.showOpenDialog({
+            title: 'Choose a folder for the Flow backup', canSelectFolders: true,
+            canSelectFiles: false, canSelectMany: false, openLabel: 'Save Backup Here',
+          });
+          if (!folders?.length) return;
+          destination = folders[0].fsPath;
+          if (protocol.isInsideWorkspace(fs.realpathSync(context.extensionPath), fs.realpathSync(destination))) {
+            throw new Error('Choose a backup folder outside the Flow extension directory.');
+          }
+        }
+        cleaning = true;
+        async function run(command, payload = {}) {
+          const response = await sendWebviewCommand(command, payload);
+          if (!response?.ok) throw new Error(response?.errors?.join(' ') || 'Flow database operation failed.');
+          return response.result;
+        }
+        prepared = !!panel || !!destination || !choice.keep;
+        const snapshot = prepared && await run('prepareClean', { backup: !!destination });
+        await recordHistory.flush();
+        const files = choice.keep && !destination ? [] : clean.dataFiles(appDataDir);
+        if (destination) {
+          if (snapshot?.format !== 'flow-backup' || !Array.isArray(snapshot.projects)) throw new Error('Invalid project backup.');
+          fs.mkdirSync(appDataDir, { recursive: true, mode: 0o700 });
+          backupFolder = await clean.backupData(appDataDir, destination, snapshot, files);
+        }
+        await clean.removeMcp(appDataDir);
+        if (!choice.keep) {
+          try {
+            await run('clearDatabase');
+          } finally {
+            // Reopen with a fresh database connection if cleanup must be retried.
+            panel?.dispose();
+            prepared = false;
+          }
+        }
+        panel?.dispose();
+        prepared = false;
+        await commandServer?.dispose();
+        await shareServer.dispose();
+        clean.removeFiles(appDataDir, choice.keep ? [] : files);
+        await context.workspaceState.update(QUICK_ACCESS_INDEX_KEY, undefined);
+        await context.globalState.update(THEME_STATE_KEY, undefined);
+        await context.globalState.update(SETUP_PROMPT_KEY, undefined);
+        await vscode.commands.executeCommand('workbench.extensions.uninstallExtension', context.extension.id);
+        void vscode.window.showInformationMessage(
+          'Flow cleanup finished. Reload the window to finish uninstalling.' + (backupFolder ? ' Backup: ' + backupFolder : ''),
+        );
+      } catch (error) {
+        if (prepared && panel) await sendWebviewCommand('cancelClean', {}).catch(() => {});
+        void vscode.window.showErrorMessage('Flow cleanup stopped. ' + errorText(error) + (backupFolder ? ' Backup: ' + backupFolder : ''));
+      } finally {
+        cleaning = false;
+        cleanPromptOpen = false;
+      }
     }),
   );
 

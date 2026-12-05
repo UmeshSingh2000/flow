@@ -37,3 +37,7 @@ export {
 } from '../../src/core/aiModels';
 export { fileStatus, reviewStatus } from '../../src/core/freshness';
 export { buildBackup, validateBackup } from '../../src/core/validation';
+
+export { matchNode } from '../../src/core/projectSearch';
+export { buildTreeRows } from '../../src/ui/treeModel';
+export { buildRows, searchRows } from '../../src/ui/views/rows';

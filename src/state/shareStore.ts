@@ -9,6 +9,7 @@ import {
   stopShare as stopShareRequest,
   updateShare,
   type ShareHandle,
+  type ShareComment,
 } from '../ui/shareBridge';
 import { useFlowStore } from './store';
 
@@ -26,6 +27,7 @@ export interface ShareState {
   phase: 'idle' | 'starting' | 'active' | 'stopping';
   share: ActiveShare | null;
   error: string | null;
+  comments: ShareComment[];
   openDialog(): void;
   closeDialog(): void;
   clearError(): void;
@@ -97,7 +99,10 @@ export function initShareStore(): void {
   onShareEvent((event) => {
     const share = useShareStore.getState().share;
     if (!share || event.shareId !== share.shareId) return;
-    if (event.kind === 'ended') {
+    if (event.kind === 'comment') {
+      useShareStore.setState(state => ({ comments: [...state.comments, event.comment] }));
+      useFlowStore.getState().notify(`New comment from ${event.comment.author}. Open Sharing to view it.`, 'info');
+    } else if (event.kind === 'ended') {
       useShareStore.setState({
         phase: 'idle',
         share: null,
@@ -115,6 +120,7 @@ export const useShareStore = create<ShareState>()((set, get) => ({
   phase: 'idle',
   share: null,
   error: null,
+  comments: [],
 
   openDialog() {
     set({ dialogOpen: true });
@@ -141,7 +147,7 @@ export const useShareStore = create<ShareState>()((set, get) => ({
       return;
     }
 
-    set({ phase: 'starting', error: null });
+    set({ phase: 'starting', error: null, comments: [] });
     try {
       const info = await startShareRequest({
         snapshot: buildBackup([project]),

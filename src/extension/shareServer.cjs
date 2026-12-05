@@ -1,17 +1,6 @@
 'use strict';
 
-/**
- * Read-only LAN sharing for Flow.
- *
- * The VS Code extension host (Node) runs this tiny HTTP server. The webview
- * sends a versioned backup snapshot; guests on the same network open
- * /s/<shareId>, enter a password, and read the board. The server exposes only
- * GET/HEAD routes, so there is no write path for a viewer to reach — sharing
- * is structurally read-only.
- *
- * No database and no external service: snapshots live in this process's
- * memory and disappear when the share stops or the extension closes.
- */
+/** Password-protected local sharing with guest node comments. */
 
 const http = require('http');
 const crypto = require('crypto');
@@ -126,6 +115,11 @@ function escapeHtml(value) {
     .replace(/"/g, '&quot;');
 }
 
+function pathnameFromRequest(request) {
+  try { return new URL(request.url || '/', 'http://flow.local').pathname; }
+  catch { return ''; }
+}
+
 class ShareServer {
   constructor(options = {}) {
     this.webviewRoot = options.webviewRoot;
@@ -227,6 +221,7 @@ class ShareServer {
       .update(share.body)
       .digest('hex')
       .slice(0, 24)}"`;
+    share.nodeIds = new Set(backup.projects[0].nodes.map(node => node.id));
     share.updatedAt = now;
   }
 
@@ -375,6 +370,11 @@ class ShareServer {
 
   async handle(request, response) {
     const method = request.method || 'GET';
+    const commentMatch = /^\/api\/shares\/([A-Za-z0-9]+)\/comments$/.exec(pathnameFromRequest(request));
+    if (method === 'POST' && commentMatch) {
+      await this.receiveComment(request, response, commentMatch[1]);
+      return;
+    }
     if (method !== 'GET' && method !== 'HEAD') {
       this.sendJson(request, response, 405, { error: 'method-not-allowed' }, {
         Allow: 'GET, HEAD',
@@ -522,6 +522,42 @@ class ShareServer {
     );
     if (request.method === 'HEAD') response.end();
     else response.end(html);
+  }
+
+  async receiveComment(request, response, shareId) {
+    const share = this.getShare(shareId);
+    if (!share) return this.sendJson(request, response, 410, { error: 'share-ended' });
+    const password = request.headers['x-flow-share-key'];
+    const ip = this.clientIp(request);
+    const entry = this.rateState(share, ip);
+    const now = Date.now();
+    if (entry.blockedUntil > now) return this.sendJson(request, response, 429, { error: 'too-many-attempts' });
+    if (typeof password !== 'string' || !password || !crypto.timingSafeEqual(hashKey(share.id, password), share.keyHash)) {
+      this.recordFailure(share, entry, now);
+      return this.sendJson(request, response, 401, { error: 'incorrect-password' });
+    }
+    share.failures.delete(ip);
+    if (!String(request.headers['content-type'] || '').toLowerCase().startsWith('application/json')) {
+      return this.sendJson(request, response, 415, { error: 'invalid-content-type' });
+    }
+    let body = '';
+    for await (const chunk of request) {
+      body += chunk.toString('utf8');
+      if (Buffer.byteLength(body) > 8192) return this.sendJson(request, response, 413, { error: 'comment-too-large' });
+    }
+    let data;
+    try { data = JSON.parse(body); } catch { return this.sendJson(request, response, 400, { error: 'invalid-json' }); }
+    if (!data || typeof data.nodeId !== 'string' || !share.nodeIds.has(data.nodeId) ||
+        typeof data.text !== 'string' || !data.text.trim() || data.text.trim().length > 2000 ||
+        typeof data.author !== 'string' || data.author.trim().length > 80) {
+      return this.sendJson(request, response, 400, { error: 'invalid-comment' });
+    }
+    const comment = { id: crypto.randomUUID(), nodeId: data.nodeId, text: data.text.trim(),
+      author: data.author.trim() || 'Guest', createdAt: new Date().toISOString() };
+    if (!share.owner?.webview) return this.sendJson(request, response, 503, { error: 'owner-unavailable' });
+    const delivered = await share.owner.webview.postMessage({ type: 'flow:shareComment', shareId, comment });
+    if (!delivered) return this.sendJson(request, response, 503, { error: 'owner-unavailable' });
+    this.sendJson(request, response, 201, { ok: true });
   }
 
   serveSnapshot(request, response, shareId) {

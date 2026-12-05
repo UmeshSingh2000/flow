@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { getRootNode } from '../core/graph';
 import {
   CONNECTION_TYPE_LABELS,
@@ -10,8 +10,9 @@ import type {
   FlowNode,
   Project,
 } from '../core/types';
-import { IconX } from './icons';
+import { IconCopy, IconX } from './icons';
 import { MarkdownView } from './MarkdownView';
+import { copyText } from './vscodeBridge';
 
 function formatDate(value: string): string {
   const date = new Date(value);
@@ -29,6 +30,10 @@ export interface SharedImageViewerState {
   imageId: string;
 }
 
+export interface SharedMarkdownViewerState {
+  nodeId: string;
+}
+
 /** Read-only properties panel for the guest viewer. */
 export function SharedProperties({
   project,
@@ -38,6 +43,7 @@ export function SharedProperties({
   onCloseConnection,
   onOpenNode,
   onOpenImage,
+  onExpandMarkdown,
 }: {
   project: Project;
   node: FlowNode | null;
@@ -46,6 +52,7 @@ export function SharedProperties({
   onCloseConnection(): void;
   onOpenNode(nodeId: string): void;
   onOpenImage(nodeId: string, imageId: string): void;
+  onExpandMarkdown(nodeId: string): void;
 }) {
   if (node) {
     const rootNode = getRootNode(project);
@@ -101,6 +108,16 @@ export function SharedProperties({
           <section className="markdown-section">
             <div className="section-title">
               <span>Markdown</span>
+              {node.markdown?.trim() ? (
+                <button
+                  type="button"
+                  className="markdown-edit-btn"
+                  title="Open a large, readable preview of this Markdown"
+                  onClick={() => onExpandMarkdown(node.id)}
+                >
+                  Expand
+                </button>
+              ) : null}
             </div>
             {node.markdown?.trim() ? (
               <div className="markdown-preview">
@@ -317,6 +334,119 @@ export function SharedImageViewer({
       >
         <IconX size={16} />
       </button>
+    </div>
+  );
+}
+
+/**
+ * Bottom sheet with a large, readable preview of a node's Markdown in the
+ * guest viewer, where the side panel is too narrow for long documents.
+ * "Copy source" copies the original Markdown text, not the rendered preview.
+ */
+export function SharedMarkdownSheet({
+  project,
+  viewer,
+  onClose,
+}: {
+  project: Project;
+  viewer: SharedMarkdownViewerState | null;
+  onClose(): void;
+}) {
+  const [copied, setCopied] = useState<'idle' | 'ok' | 'failed'>('idle');
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Capture phase, so Escape closes this sheet before the app-wide handler
+  // clears the node selection underneath it.
+  useEffect(() => {
+    if (!viewer) return undefined;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [viewer, onClose]);
+
+  useEffect(() => {
+    if (!viewer) {
+      setCopied('idle');
+      if (copyTimer.current) clearTimeout(copyTimer.current);
+      copyTimer.current = null;
+    }
+  }, [viewer]);
+
+  useEffect(() => () => {
+    if (copyTimer.current) clearTimeout(copyTimer.current);
+  }, []);
+
+  if (!viewer) return null;
+  const node = project.nodes.find((candidate) => candidate.id === viewer.nodeId);
+  if (!node) return null;
+
+  const markdown = node.markdown ?? '';
+
+  const copyMarkdown = () => {
+    void copyText(markdown).then((ok) => {
+      setCopied(ok ? 'ok' : 'failed');
+      if (copyTimer.current) clearTimeout(copyTimer.current);
+      copyTimer.current = setTimeout(() => setCopied('idle'), ok ? 1600 : 2400);
+    });
+  };
+
+  return (
+    <div className="sheet-scrim" onClick={onClose}>
+      <section
+        className="markdown-sheet shared-markdown-sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Markdown documentation for ${node.title}`}
+        onClick={(event) => event.stopPropagation()}
+      >
+        <header className="sheet-head">
+          <div className="sheet-title">
+            <span className="eyebrow">MARKDOWN · READ-ONLY</span>
+            <h2>{node.title}</h2>
+          </div>
+          <div className="sheet-actions">
+            <button
+              type="button"
+              className="btn sheet-copy-btn"
+              title="Copies the original Markdown source, not the rendered preview"
+              disabled={!markdown.trim()}
+              onClick={copyMarkdown}
+            >
+              <IconCopy size={12} />
+              {copied === 'ok'
+                ? 'Copied'
+                : copied === 'failed'
+                  ? 'Copy failed'
+                  : 'Copy source'}
+            </button>
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label="Close Markdown preview"
+              onClick={onClose}
+            >
+              <IconX size={14} />
+            </button>
+          </div>
+        </header>
+
+        <div className="sheet-body">
+          <div className="sheet-preview">
+            <div className="sheet-preview-inner">
+              {markdown.trim() ? (
+                <MarkdownView markdown={markdown} />
+              ) : (
+                <p className="hint">This node has no Markdown documentation.</p>
+              )}
+            </div>
+          </div>
+        </div>
+      </section>
     </div>
   );
 }

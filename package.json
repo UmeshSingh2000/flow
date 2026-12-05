@@ -1,6 +1,6 @@
 {
   "name": "flow-docs",
-  "version": "0.4.1",
+  "version": "0.4.5",
   "private": true,
   "displayName": "Flow Docs - Visual Project Documentation",
   "publisher": "UmeshSingh",
@@ -28,6 +28,10 @@
         "title": "Flow: Open"
       },
       {
+        "command": "flow.clean",
+        "title": "Flow: Clean"
+      },
+      {
         "command": "flow.openDocumentHistory",
         "title": "Flow: Open Documentation History Folder"
       },
@@ -45,7 +49,7 @@
       },
       {
         "command": "flow.setupEverything",
-        "title": "Flow: Set Up Everything (CLI + Claude)"
+        "title": "Flow: Set Up Everything"
       },
       {
         "command": "flow.installCli",

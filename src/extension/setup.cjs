@@ -1,11 +1,18 @@
 'use strict';
 
 /**
- * One-click setup orchestration: CLI, Claude skill, and MCP registration.
+ * One-click setup orchestration: CLI, per-assistant integration files, and
+ * MCP registration.
  *
- * The only process this module runs is the official Claude Code CLI
- * (`claude mcp list` / `claude mcp add`) with fixed arguments. It never runs a
+ * The only processes this module runs are the official assistant CLIs
+ * (`claude mcp list` / `claude mcp add`, `codex mcp get` / `codex mcp add`,
+ * `copilot mcp get` / `copilot mcp add`) with fixed arguments. It never runs a
  * shell command supplied by a user, and it never writes to a workspace.
+ *
+ * The AGENTS registry below is the single list of supported assistants. To add
+ * one, implement its hooks: installFiles, filesAreOurs, registerMcp, and
+ * isConfigured. The setup QuickPick, summary, and completeness check read the
+ * same list.
  */
 
 const fs = require('fs');
@@ -51,6 +58,14 @@ function findClaude(env = process.env, platform = process.platform) {
   return installer.findExecutable('claude', env.PATH, platform);
 }
 
+function findCodex(env = process.env, platform = process.platform) {
+  return installer.findExecutable('codex', env.PATH, platform);
+}
+
+function findCopilot(env = process.env, platform = process.platform) {
+  return installer.findExecutable('copilot', env.PATH, platform);
+}
+
 /** Quotes one fixed argument for a Windows cmd.exe command line. */
 function winQuote(value) {
   const text = String(value);
@@ -61,12 +76,12 @@ function winQuote(value) {
 }
 
 /**
- * Claude Code is usually a .cmd shim on Windows, which execFile cannot start
- * directly. Run it through cmd.exe with fixed, quoted arguments.
+ * Assistant CLIs are usually .cmd shims on Windows, which execFile cannot
+ * start directly. Run them through cmd.exe with fixed, quoted arguments.
  */
-function runClaude(execFileImpl, claudePath, args, options, platform) {
+function runAgentCli(execFileImpl, cliPath, args, options, platform) {
   if (platform === 'win32') {
-    const commandLine = [claudePath, ...args].map(winQuote).join(' ');
+    const commandLine = [cliPath, ...args].map(winQuote).join(' ');
     const comspec = options.comspec || process.env.ComSpec || 'cmd.exe';
     return runProcess(
       execFileImpl,
@@ -75,10 +90,30 @@ function runClaude(execFileImpl, claudePath, args, options, platform) {
       options,
     );
   }
-  return runProcess(execFileImpl, claudePath, args, options);
+  return runProcess(execFileImpl, cliPath, args, options);
 }
 
-async function registerMcp(options = {}) {
+function mcpExecOptions(options) {
+  return {
+    cwd: options.workspacePath || process.cwd(),
+    timeout: 30_000,
+    windowsHide: true,
+    env: { ...process.env, ...options.env },
+  };
+}
+
+function mcpAddFailure(add, fallbackMessage) {
+  const text = `${add.stdout}\n${add.stderr}`.replace(ANSI_PATTERN, '').trim();
+  if (/already exists|already configured|already added/i.test(text)) {
+    return { status: 'already' };
+  }
+  return {
+    status: 'failed',
+    detail: text || (add.error && add.error.message) || fallbackMessage,
+  };
+}
+
+async function registerClaudeMcp(options = {}) {
   const platform = options.platform || process.platform;
   const env = options.env || process.env;
   const appDataDir = options.appDataDir;
@@ -99,14 +134,8 @@ async function registerMcp(options = {}) {
     return { status: 'cli-missing', command };
   }
 
-  const execOptions = {
-    cwd: options.workspacePath || process.cwd(),
-    timeout: 30_000,
-    windowsHide: true,
-    env: { ...process.env, ...env },
-  };
-
-  const list = await runClaude(
+  const execOptions = mcpExecOptions(options);
+  const list = await runAgentCli(
     execFileImpl,
     claudePath,
     ['mcp', 'list'],
@@ -125,7 +154,7 @@ async function registerMcp(options = {}) {
     installDir: options.installDir,
     forceExplicit: options.forceExplicit === true,
   });
-  const add = await runClaude(
+  const add = await runAgentCli(
     execFileImpl,
     claudePath,
     ['mcp', 'add', '--scope', 'user', 'flow', '--', ...launchArgs],
@@ -133,82 +162,297 @@ async function registerMcp(options = {}) {
     platform,
   );
   if (add.ok) return { status: 'added', command };
+  return {
+    command,
+    ...mcpAddFailure(add, 'The claude mcp add command failed.'),
+  };
+}
 
-  const text = `${add.stdout}\n${add.stderr}`.replace(ANSI_PATTERN, '').trim();
-  if (/already exists|already configured|already added/i.test(text)) {
+async function registerCodexMcp(options = {}) {
+  const platform = options.platform || process.platform;
+  const env = options.env || process.env;
+  const appDataDir = options.appDataDir;
+  const execFileImpl = options.execFileImpl || require('child_process').execFile;
+  const command = installer.mcpCommandFor({
+    agent: 'codex',
+    appDataDir,
+    env,
+    platform,
+    installDir: options.installDir,
+    forceExplicit: options.forceExplicit === true,
+  });
+
+  const codexPath = findCodex(env, platform);
+  if (!codexPath) {
+    return { status: 'codex-missing', command };
+  }
+  if (!appDataDir || !fs.existsSync(installer.cliEntryPath(appDataDir))) {
+    return { status: 'cli-missing', command };
+  }
+
+  const execOptions = mcpExecOptions(options);
+  // `codex mcp get flow` exits non-zero when the server is not configured.
+  const current = await runAgentCli(
+    execFileImpl,
+    codexPath,
+    ['mcp', 'get', 'flow'],
+    execOptions,
+    platform,
+  );
+  if (current.ok) {
     return { status: 'already', command };
   }
+
+  const launchArgs = installer.mcpLaunchArgs({
+    appDataDir,
+    env,
+    platform,
+    installDir: options.installDir,
+    forceExplicit: options.forceExplicit === true,
+  });
+  const add = await runAgentCli(
+    execFileImpl,
+    codexPath,
+    ['mcp', 'add', 'flow', '--', ...launchArgs],
+    execOptions,
+    platform,
+  );
+  if (add.ok) return { status: 'added', command };
   return {
-    status: 'failed',
     command,
-    detail:
-      text ||
-      (add.error && add.error.message) ||
-      'The claude mcp add command failed.',
+    ...mcpAddFailure(add, 'The codex mcp add command failed.'),
   };
+}
+
+/**
+ * The Flow entry in the Copilot CLI's user-level MCP config
+ * (COPILOT_HOME/mcp-config.json, default ~/.copilot), or null when the file
+ * is missing, unreadable, or does not define a flow server.
+ */
+function copilotFlowServer(env = process.env, platform = process.platform, homedir) {
+  const home = installer.copilotHome(env, platform, homedir);
+  try {
+    const parsed = JSON.parse(
+      fs.readFileSync(path.join(home, 'mcp-config.json'), 'utf8'),
+    );
+    const server = parsed && parsed.mcpServers && parsed.mcpServers.flow;
+    return server && typeof server === 'object' ? server : null;
+  } catch {
+    return null;
+  }
+}
+
+async function registerCopilotMcp(options = {}) {
+  const platform = options.platform || process.platform;
+  const env = options.env || process.env;
+  const appDataDir = options.appDataDir;
+  const execFileImpl = options.execFileImpl || require('child_process').execFile;
+  const command = installer.mcpCommandFor({
+    agent: 'copilot',
+    appDataDir,
+    env,
+    platform,
+    installDir: options.installDir,
+    forceExplicit: options.forceExplicit === true,
+  });
+
+  const copilotPath = findCopilot(env, platform);
+  if (!copilotPath) {
+    return { status: 'copilot-missing', command };
+  }
+  if (!appDataDir || !fs.existsSync(installer.cliEntryPath(appDataDir))) {
+    return { status: 'cli-missing', command };
+  }
+
+  const execOptions = mcpExecOptions(options);
+  // `copilot mcp get flow` exits non-zero when the server is not configured.
+  const current = await runAgentCli(
+    execFileImpl,
+    copilotPath,
+    ['mcp', 'get', 'flow'],
+    execOptions,
+    platform,
+  );
+  if (current.ok) {
+    return { status: 'already', command };
+  }
+
+  const launchArgs = installer.mcpLaunchArgs({
+    appDataDir,
+    env,
+    platform,
+    installDir: options.installDir,
+    forceExplicit: options.forceExplicit === true,
+  });
+  const add = await runAgentCli(
+    execFileImpl,
+    copilotPath,
+    ['mcp', 'add', 'flow', '--', ...launchArgs],
+    execOptions,
+    platform,
+  );
+  if (add.ok) return { status: 'added', command };
+  return {
+    command,
+    ...mcpAddFailure(add, 'The copilot mcp add command failed.'),
+  };
+}
+
+const AGENTS = [
+  {
+    id: 'claude',
+    label: 'Claude Code',
+    detail:
+      'Writes the Flow skill and /flow-help command to the Claude configuration and registers the Flow MCP server (user scope).',
+    fileNoun: 'skill',
+    missingStatus: 'claude-missing',
+    installFiles: (options) => installer.installClaudeIntegration(options),
+    filesAreOurs: isFlowSkillFile,
+    registerMcp: (options) => registerClaudeMcp(options),
+    isConfigured: (options = {}) => {
+      const home = installer.claudeHome(
+        options.env || process.env,
+        options.platform || process.platform,
+        options.homedir,
+      );
+      return fs.existsSync(path.join(home, 'skills', 'flow', 'SKILL.md'));
+    },
+  },
+  {
+    id: 'codex',
+    label: 'Codex CLI',
+    detail:
+      'Writes the /flow-help prompt to the Codex configuration and registers the Flow MCP server with the codex CLI.',
+    fileNoun: 'prompt',
+    missingStatus: 'codex-missing',
+    installFiles: (options) => installer.installCodexIntegration(options),
+    filesAreOurs: isFlowSkillFile,
+    registerMcp: (options) => registerCodexMcp(options),
+    isConfigured: (options = {}) => {
+      const home = installer.codexHome(
+        options.env || process.env,
+        options.platform || process.platform,
+        options.homedir,
+      );
+      return fs.existsSync(path.join(home, 'prompts', 'flow-help.md'));
+    },
+  },
+  {
+    // The Copilot CLI has no skill/prompt folder convention to write, so this
+    // agent has no integration files; its whole integration is the MCP
+    // registration (`copilot mcp add` writes ~/.copilot/mcp-config.json).
+    id: 'copilot',
+    label: 'GitHub Copilot CLI',
+    detail:
+      'Registers the Flow MCP server with the GitHub Copilot CLI (copilot mcp add, stored in ~/.copilot/mcp-config.json).',
+    fileNoun: 'integration',
+    missingStatus: 'copilot-missing',
+    installFiles: () => ({ ok: true, files: [] }),
+    filesAreOurs: isFlowSkillFile,
+    registerMcp: (options) => registerCopilotMcp(options),
+    isConfigured: (options = {}) => {
+      const server = copilotFlowServer(
+        options.env || process.env,
+        options.platform || process.platform,
+        options.homedir,
+      );
+      return Boolean(server && server.command);
+    },
+  },
+];
+
+function agentMeta(id) {
+  return AGENTS.find((agent) => agent.id === id) || null;
+}
+
+function listAgents() {
+  return AGENTS.map(({ id, label, detail }) => ({ id, label, detail }));
+}
+
+/** Keeps the known ids in registry order; unknown ids are dropped. */
+function normalizeAgents(value) {
+  const requested = Array.isArray(value) ? value : [];
+  const picked = [
+    ...new Set(AGENTS.filter((agent) => requested.includes(agent.id)).map((agent) => agent.id)),
+  ];
+  return picked.length > 0 ? picked : ['claude'];
 }
 
 async function setupAll(options = {}) {
   const platform = options.platform || process.platform;
   const env = options.env || process.env;
-  const homedir = options.homedir;
-  const extensionPath = options.extensionPath;
-  const appDataDir = options.appDataDir;
+  const agentIds = normalizeAgents(options.agents);
 
   const cli = installer.installCli({
-    extensionPath,
-    appDataDir,
+    extensionPath: options.extensionPath,
+    appDataDir: options.appDataDir,
     env,
     platform,
-    homedir,
+    homedir: options.homedir,
     force: options.forceCli === true,
     version: options.version,
   });
 
-  let skill = installer.installClaudeIntegration({
-    env,
-    platform,
-    homedir,
-    force: options.forceSkill === true,
-  });
-  let skillUpgraded = false;
-  if (!skill.ok && skill.conflict) {
-    const ours = skill.files.every(isFlowSkillFile);
-    if (ours) {
-      skill = installer.installClaudeIntegration({
-        env,
-        platform,
-        homedir,
-        force: true,
-      });
-      skillUpgraded = true;
-    }
-  }
-
-  let mcp;
-  if (cli.ok) {
-    mcp = await registerMcp({
-      appDataDir,
-      workspacePath: options.workspacePath,
+  const integrations = {};
+  for (const agentId of agentIds) {
+    const agent = agentMeta(agentId);
+    let install = agent.installFiles({
       env,
       platform,
-      execFileImpl: options.execFileImpl,
-      installDir: cli.installDir,
-      forceExplicit: Boolean(cli.shadowedBy),
+      homedir: options.homedir,
+      force: options.forceSkill === true,
     });
-  } else {
-    mcp = {
-      status: 'cli-missing',
-      command: installer.mcpCommandFor({ appDataDir, env, platform }),
+    let upgraded = false;
+    if (!install.ok && install.conflict) {
+      const ours = install.files.every(agent.filesAreOurs);
+      if (ours) {
+        install = agent.installFiles({
+          env,
+          platform,
+          homedir: options.homedir,
+          force: true,
+        });
+        upgraded = true;
+      }
+    }
+
+    let mcp;
+    if (cli.ok) {
+      mcp = await agent.registerMcp({
+        appDataDir: options.appDataDir,
+        workspacePath: options.workspacePath,
+        env,
+        platform,
+        execFileImpl: options.execFileImpl,
+        installDir: cli.installDir,
+        forceExplicit: Boolean(cli.shadowedBy),
+      });
+    } else {
+      mcp = {
+        status: 'cli-missing',
+        command: installer.mcpCommandFor({
+          agent: agentId,
+          appDataDir: options.appDataDir,
+          env,
+          platform,
+        }),
+      };
+    }
+
+    integrations[agentId] = {
+      ok: install.ok,
+      conflict: Boolean(install.conflict),
+      upgraded,
+      install,
+      mcp,
     };
   }
 
   return {
-    ok: cli.ok && skill.ok,
+    ok: cli.ok && agentIds.every((agentId) => integrations[agentId].ok),
     cli,
-    skill,
-    skillUpgraded,
-    mcp,
+    agents: agentIds,
+    integrations,
     platform,
   };
 }
@@ -223,18 +467,34 @@ function isSetupComplete(options = {}) {
   const cliReady = Boolean(
     cliEntry && fs.existsSync(cliEntry) && fs.existsSync(paths.file),
   );
-  const claudeHome = installer.claudeHome(env, platform, options.homedir);
-  const skillReady = fs.existsSync(
-    path.join(claudeHome, 'skills', 'flow', 'SKILL.md'),
-  );
-  return { cliReady, skillReady, complete: cliReady && skillReady };
+  const agents = {};
+  for (const agent of AGENTS) {
+    agents[agent.id] = agent.isConfigured({
+      env,
+      platform,
+      homedir: options.homedir,
+    });
+  }
+  return {
+    cliReady,
+    agents,
+    complete: cliReady && Object.values(agents).some(Boolean),
+  };
 }
 
 module.exports = {
   findClaude,
-  registerMcp,
+  findCodex,
+  findCopilot,
+  runAgentCli,
+  registerClaudeMcp,
+  registerCodexMcp,
+  registerCopilotMcp,
+  copilotFlowServer,
   setupAll,
   isSetupComplete,
   isFlowSkillFile,
   winQuote,
+  listAgents,
+  agentMeta,
 };

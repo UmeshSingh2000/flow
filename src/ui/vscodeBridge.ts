@@ -1,4 +1,4 @@
-import { observeDocumentHistory } from '../storage/indexeddb';
+import { deleteFlowDatabase, observeDocumentHistory, readProjectsForCleanup } from '../storage/indexeddb';
 import { fetchTokenHarborUsage } from '../ai/tokenHarbor';
 import {
   AiUsageError,
@@ -143,18 +143,55 @@ export function openSourceFile(
   });
 }
 
-/** Copy text with the host clipboard inside VS Code, or the browser clipboard. */
-export async function copyText(text: string): Promise<void> {
+/**
+ * Copy text with the host clipboard inside VS Code, or the browser clipboard.
+ * Resolves to false when nothing could be written. Guests on a LAN share view
+ * the board over plain HTTP, which is not a secure context, so the async
+ * Clipboard API does not exist there and the legacy execCommand path runs
+ * instead.
+ */
+export async function copyText(text: string): Promise<boolean> {
   const api = getVsCodeApi();
   if (api) {
     api.postMessage({ type: 'flow:copyText', text });
-    return;
+    return true;
   }
+  if (typeof navigator?.clipboard?.writeText === 'function') {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      /* Permission denied or gesture lost; try the legacy path below. */
+    }
+  }
+  return copyViaExecCommand(text);
+}
+
+/**
+ * Legacy clipboard write for insecure contexts (plain-HTTP LAN shares) where
+ * `navigator.clipboard` is unavailable. Runs synchronously within the
+ * triggering user gesture, which `document.execCommand('copy')` requires.
+ */
+function copyViaExecCommand(text: string): boolean {
+  const textarea = document.createElement('textarea');
+  textarea.value = text;
+  textarea.setAttribute('readonly', '');
+  // Keep the helper out of view and out of the layout without display:none,
+  // which some browsers refuse to copy from.
+  textarea.style.position = 'fixed';
+  textarea.style.top = '-1000px';
+  textarea.style.opacity = '0';
+  document.body.appendChild(textarea);
+  textarea.select();
+  textarea.setSelectionRange(0, text.length);
+  let copied = false;
   try {
-    await navigator.clipboard.writeText(text);
+    copied = document.execCommand('copy');
   } catch {
-    /* Clipboard access was denied; the value stays selectable. */
+    copied = false;
   }
+  document.body.removeChild(textarea);
+  return copied;
 }
 
 /* ------------------------------------------------------- TokenHarbor usage */
@@ -731,6 +768,30 @@ export function initCommandBridge(): void {
       let response: { ok: boolean; result?: unknown; errors?: string[] };
       try {
         switch (command) {
+          case 'prepareClean': {
+            document.body.inert = true;
+            await flushStorage();
+            const saved = await readProjectsForCleanup();
+            const state = useFlowStore.getState();
+            if (state.saveState === 'error' || !state.persistent) {
+              throw new Error('Flow could not confirm that all edits are saved. Export your projects before cleaning.');
+            }
+            response = { ok: true, result: payload.backup ? buildBackup(saved) : {} };
+            break;
+          }
+          case 'cancelClean':
+            document.body.inert = false;
+            response = { ok: true };
+            break;
+          case 'clearDatabase':
+            await deleteFlowDatabase();
+            try {
+              for (const key of ['flow-theme', 'flow-view', 'flow-guide-completed', 'flow-ai-settings']) {
+                window.localStorage.removeItem(key);
+              }
+            } catch { /* Webview localStorage may be unavailable. */ }
+            response = { ok: true };
+            break;
           case 'status':
             response = { ok: true, result: statusResult() };
             break;
@@ -796,7 +857,7 @@ export function initCommandBridge(): void {
         // Snapshots exist to back up whatever the project holds, so they are
         // exempt from the normal response-size guard.
         if (
-          command !== 'snapshot' &&
+          command !== 'snapshot' && command !== 'prepareClean' &&
           result !== undefined &&
           JSON.stringify(result).length > MAX_RESULT_BYTES
         ) {

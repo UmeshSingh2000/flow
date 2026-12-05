@@ -1,7 +1,7 @@
+import type { ViewProps } from './ProjectViews';
 import { useMemo, useState } from 'react';
 import { NODE_TYPE_LABELS } from '../../core/types';
-import { useActiveProject, useFlowStore } from '../../state/store';
-import { buildRows, matchesSearch } from './rows';
+import { buildRows, searchRows } from './rows';
 import type { NodeRow } from './rows';
 
 type SortKey =
@@ -34,26 +34,18 @@ const COLUMNS: { key: SortKey; label: string; className?: string }[] = [
   { key: 'updated', label: 'Updated', className: 'is-numeric' },
 ];
 
-export function TableView() {
-  const project = useActiveProject();
-  const search = useFlowStore((state) => state.search);
-  const selectedNodeId = useFlowStore((state) => state.selectedNodeId);
-  const selectNode = useFlowStore((state) => state.selectNode);
-  const openInCanvas = useFlowStore((state) => state.openInCanvas);
+export function TableView({ project, search, selectedNodeId, selectNode, openInCanvas }: ViewProps) {
   const [sort, setSort] = useState<{ key: SortKey; dir: 'asc' | 'desc' }>({
     key: 'order',
     dir: 'asc',
   });
 
   const rows = useMemo(() => {
-    if (!project) return [];
-    const all = buildRows(project).filter((row) => matchesSearch(row.node, search));
+    const all = searchRows(buildRows(project), search);
     const sorter = SORTERS[sort.key];
     const sorted = [...all].sort(sorter);
     return sort.dir === 'desc' ? sorted.reverse() : sorted;
   }, [project, search, sort]);
-
-  if (!project) return null;
 
   const toggleSort = (key: SortKey) => {
     setSort((current) =>
@@ -108,6 +100,7 @@ export function TableView() {
                   <span className={`type-dot type-dot-${row.node.type}`} aria-hidden />
                   <span className="table-title">{row.node.title}</span>
                 </span>
+                {row.snippet && <small className="search-snippet">{row.snippet}</small>}
                 {row.node.description && (
                   <span className="table-description">{row.node.description}</span>
                 )}

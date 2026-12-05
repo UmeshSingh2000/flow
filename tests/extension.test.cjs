@@ -264,8 +264,9 @@ test('extension host links the workspace and routes commands to the webview', as
       showErrorMessage: (message) => {
         errorMessages.push(String(message));
       },
-      showQuickPick: async (items) => {
+      showQuickPick: async (items, options) => {
         quickPicks.push(items);
+        if (options && options.canPickMany) return [items[0]];
         return items[0];
       },
       showTextDocument: async (document, options) => {
@@ -399,6 +400,10 @@ test('extension host links the workspace and routes commands to the webview', as
   assert.match(statusBarItems[0].tooltip, /Restored/);
   assert.ok(commands.has('flow.open'));
   assert.ok(commands.has('flow.openDataFolder'));
+  assert.ok(commands.has('flow.clean'));
+  await commands.get('flow.clean')();
+  assert.match(warningMessages.at(-1), /Uninstall Flow/);
+  assert.equal(webviewHandler, null);
   assert.ok(commands.has('flow.linkWorkspace'));
   assert.ok(commands.has('flow.installCli'));
   assert.ok(commands.has('flow.installClaudeIntegration'));

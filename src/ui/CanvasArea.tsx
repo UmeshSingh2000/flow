@@ -1,4 +1,3 @@
-import { ReaderView } from './views/ReaderView';
 import { DocumentHistory } from './DocumentHistory';
 import { focusedDescendants } from '../core/focus';
 import { changeImpact } from '../core/impact';
@@ -21,10 +20,7 @@ import { countLinks, NODE_CARD_WIDTH } from '../core/graph';
 import { CONNECTION_TYPE_LABELS, MAX_IMAGES_PER_NODE } from '../core/types';
 import { useShareStore } from '../state/shareStore';
 import { useActiveProject, useFlowStore } from '../state/store';
-import type { MapView } from '../state/store';
-import { BoardView } from './views/BoardView';
-import { DocsView } from './views/DocsView';
-import { TableView } from './views/TableView';
+import { ProjectViewSwitch, ProjectViews } from './views/ProjectViews';
 import { filesToNodeImages } from './imageFiles';
 import { facingHandles, NODE_COLORS } from './canvasPresentation';
 import { FlowConnectionEdge } from './FlowConnectionEdge';
@@ -41,14 +37,6 @@ import {
   IconUpload,
   IconZoom,
 } from './icons';
-
-const MAP_VIEWS: { id: MapView; label: string }[] = [
-  { id: 'canvas', label: 'Canvas' },
-  { id: 'table', label: 'Table' },
-  { id: 'board', label: 'Board' },
-  { id: 'docs', label: 'Docs' },
-  { id: 'reader', label: 'Reader' },
-];
 
 type CanvasTool = 'select' | 'pan' | 'zoom';
 
@@ -114,6 +102,10 @@ export function CanvasArea() {
   const notify = useFlowStore((state) => state.notify);
 
   const view = useFlowStore((state) => state.view);
+  const setSearch = useFlowStore((state) => state.setSearch);
+  const search = useFlowStore((state) => state.search);
+  const openInCanvas = useFlowStore((state) => state.openInCanvas);
+  const openMarkdownEditor = useFlowStore((state) => state.openMarkdownEditor);
   const setView = useFlowStore((state) => state.setView);
   const theme = useFlowStore((state) => state.theme);
   const addImage = useFlowStore((state) => state.addImage);
@@ -470,20 +462,7 @@ export function CanvasArea() {
               <span>Auto arrange</span>
             </button>
           )}
-          <div className="view-switch" role="tablist" aria-label="Project view">
-            {MAP_VIEWS.map((entry) => (
-              <button
-                key={entry.id}
-                type="button"
-                role="tab"
-                aria-selected={view === entry.id}
-                className={view === entry.id ? 'is-active' : undefined}
-                onClick={() => setView(entry.id)}
-              >
-                {entry.label}
-              </button>
-            ))}
-          </div>
+          <ProjectViewSwitch view={view} setView={setView} />
           <div className="canvas-counts">
             <span>
               {project.nodes.length} node{project.nodes.length === 1 ? '' : 's'}
@@ -498,10 +477,11 @@ export function CanvasArea() {
         </div>
       </header>
 
-      {view === 'table' && <TableView />}
-      {view === 'board' && <BoardView />}
-      {view === 'docs' && <DocsView />}
-      {view === 'reader' && <ReaderView key={project.id} project={project} />}
+      {view !== 'canvas' && (
+        <ProjectViews key={project.id} view={view} project={project} search={search} setSearch={setSearch}
+          selectedNodeId={selectedNodeId} selectNode={selectNode} openInCanvas={openInCanvas}
+          openMarkdownEditor={openMarkdownEditor} />
+      )}
 
       {view === 'canvas' && (
       <div

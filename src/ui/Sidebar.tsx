@@ -448,8 +448,8 @@ export function Sidebar() {
               type="search"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search title, description, or ID…"
-              aria-label="Search nodes by title, description, or node ID"
+              placeholder="Search this project…"
+              aria-label="Search this project"
             />
             {search && (
               <button

@@ -5,16 +5,18 @@ import { buildTreeRows } from './treeModel';
 
 /** Read-only mirror of the project tree: navigation and expand/collapse only. */
 export function SharedTree({
+  search, setSearch,
   project,
   selectedNodeId,
   onSelectNode,
 }: {
+  search: string;
+  setSearch(value: string): void;
   project: Project;
   selectedNodeId: string | null;
   onSelectNode(nodeId: string): void;
 }) {
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
-  const [search, setSearch] = useState('');
 
   const rows = useMemo(
     () => buildTreeRows(project, search, expandedIds),
@@ -36,8 +38,8 @@ export function SharedTree({
           type="search"
           value={search}
           onChange={(event) => setSearch(event.target.value)}
-          placeholder="Search nodes..."
-          aria-label="Search nodes by title or description"
+          placeholder="Search this project…"
+          aria-label="Search this project"
         />
         {search && (
           <button
@@ -57,7 +59,7 @@ export function SharedTree({
         </p>
       ) : (
         <nav className="tree" aria-label="Project structure">
-          {rows.map(({ node, depth, hasChildren }) => {
+          {rows.map(({ node, depth, hasChildren, snippet }) => {
             const isSelected = node.id === selectedNodeId;
             const isExpanded = search.trim() ? true : expandedIds[node.id] !== false;
             return (
@@ -93,7 +95,9 @@ export function SharedTree({
                   <span className="tree-chevron-spacer" />
                 )}
                 <span className={`type-dot type-dot-${node.type}`} aria-hidden />
-                <span className="tree-title">{node.title}</span>
+                <span className="tree-title">{node.title}
+                  {snippet && <small className="search-snippet">{snippet}</small>}
+                </span>
               </div>
             );
           })}

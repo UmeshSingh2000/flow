@@ -1,28 +1,20 @@
+import type { ViewProps } from './ProjectViews';
 import { useMemo } from 'react';
 import { NODE_TYPE_LABELS } from '../../core/types';
-import { useActiveProject, useFlowStore } from '../../state/store';
 import { MarkdownView } from '../MarkdownView';
-import { buildRows, matchesSearch } from './rows';
+import { buildRows, searchRows } from './rows';
 
 /** The whole project read as one document, with a coverage summary on top. */
-export function DocsView() {
-  const project = useActiveProject();
-  const search = useFlowStore((state) => state.search);
-  const selectNode = useFlowStore((state) => state.selectNode);
-  const openInCanvas = useFlowStore((state) => state.openInCanvas);
-  const openMarkdownEditor = useFlowStore((state) => state.openMarkdownEditor);
+export function DocsView({ project, search, selectNode, openInCanvas, openMarkdownEditor }: ViewProps) {
 
   const { rows, documented, withImages } = useMemo(() => {
-    if (!project) return { rows: [], documented: 0, withImages: 0 };
     const all = buildRows(project);
     return {
-      rows: all.filter((row) => matchesSearch(row.node, search)),
+      rows: searchRows(all, search),
       documented: all.filter((row) => row.node.markdown.trim()).length,
       withImages: all.filter((row) => row.node.images.length > 0).length,
     };
   }, [project, search]);
-
-  if (!project) return null;
 
   return (
     <div className="view-scroll docs-view">
@@ -39,7 +31,7 @@ export function DocsView() {
         <span className="dot-sep" aria-hidden>
           ·
         </span>
-        <span>documentation is stored locally with the project</span>
+        <span>{openMarkdownEditor ? 'documentation is stored locally with the project' : 'shared read-only'}</span>
       </div>
 
       {rows.map((row) => (
@@ -56,14 +48,15 @@ export function DocsView() {
               <span>{row.node.title}</span>
             </button>
             <span className="docs-entry-type">{NODE_TYPE_LABELS[row.node.type]}</span>
-            <button
+            {openMarkdownEditor && <button
               type="button"
               className="markdown-edit-btn"
               onClick={() => openMarkdownEditor(row.node.id)}
             >
               {row.node.markdown.trim() ? 'Edit' : 'Write'}
-            </button>
+            </button>}
           </header>
+          {row.snippet && <small className="search-snippet">{row.snippet}</small>}
           {row.node.description && (
             <p className="docs-entry-description">{row.node.description}</p>
           )}

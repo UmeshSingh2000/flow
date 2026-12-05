@@ -27,9 +27,9 @@ export function ProjectTree() {
 
   return (
     <nav className="tree" aria-label="Project structure">
-      {rows.map(({ node, depth, hasChildren }) => {
+      {rows.map(({ node, depth, hasChildren, snippet }) => {
         const isSelected = node.id === selectedNodeId;
-        const isExpanded = expandedIds[node.id] !== false;
+        const isExpanded = !!search.trim() || expandedIds[node.id] !== false;
         return (
           <div
             key={node.id}
@@ -67,7 +67,9 @@ export function ProjectTree() {
               <span className="tree-chevron-spacer" />
             )}
             <span className={`type-dot type-dot-${node.type}`} aria-hidden />
-            <span className="tree-title">{node.title}</span>
+            <span className="tree-title">{node.title}
+                  {snippet && <small className="search-snippet">{snippet}</small>}
+                </span>
             <ReviewBadge node={node} />
           </div>
         );

@@ -152,13 +152,15 @@ the node's details panel shows its sources:
 - If a dry run reports errors, fix the plan rather than bypassing validation.
 `;
 
+const FLOW_HELP_BODY = `Run \`flow help --json\` and summarize the available Flow commands for the user.
+If the command is missing, install it from VS Code: Command Palette →
+\`Flow: Install Terminal CLI\`.`;
+
 const FLOW_HELP_COMMAND = `---
 description: List the Flow terminal commands
 ---
 
-Run \`flow help --json\` and summarize the available Flow commands for the user.
-If the command is missing, install it from VS Code: Command Palette →
-\`Flow: Install Terminal CLI\`.
+${FLOW_HELP_BODY}
 `;
 
 const MCP_REGISTER_COMMAND = 'claude mcp add --scope user flow -- flow mcp';
@@ -168,6 +170,7 @@ module.exports = {
   CONNECTION_TYPE_NAMES,
   TESTING_INSTRUCTIONS,
   SKILL_MARKDOWN,
+  FLOW_HELP_BODY,
   FLOW_HELP_COMMAND,
   MCP_REGISTER_COMMAND,
 };

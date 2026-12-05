@@ -1,3 +1,4 @@
+import { matchNode, matchSnippet } from '../core/projectSearch';
 import { getAncestorIds } from '../core/graph';
 import type { FlowNode, Project } from '../core/types';
 
@@ -5,6 +6,7 @@ export interface TreeRow {
   node: FlowNode;
   depth: number;
   hasChildren: boolean;
+  snippet?: string;
 }
 
 function buildChildrenMap(project: Project): Map<string | null, FlowNode[]> {
@@ -34,16 +36,15 @@ export function buildTreeRows(
 ): TreeRow[] {
   const childrenMap = buildChildrenMap(project);
   const query = search.trim().toLowerCase();
+  const snippets = new Map<string, string | undefined>();
   let allowed: Set<string> | null = null;
 
   if (query) {
     allowed = new Set<string>();
     for (const node of project.nodes) {
-      if (
-        node.title.toLowerCase().includes(query) ||
-        node.description.toLowerCase().includes(query) ||
-        node.id.toLowerCase().includes(query)
-      ) {
+      const match = matchNode(node, query);
+      if (match) {
+        snippets.set(node.id, matchSnippet(match));
         allowed.add(node.id);
         for (const ancestorId of getAncestorIds(project, node.id)) {
           allowed.add(ancestorId);
@@ -57,7 +58,7 @@ export function buildTreeRows(
     for (const node of childrenMap.get(parentId) ?? []) {
       if (allowed && !allowed.has(node.id)) continue;
       const children = childrenMap.get(node.id) ?? [];
-      result.push({ node, depth, hasChildren: children.length > 0 });
+      result.push({ node, depth, hasChildren: children.length > 0, snippet: snippets.get(node.id) });
       const isExpanded = query ? true : expandedIds[node.id] !== false;
       if (children.length > 0 && isExpanded) {
         walk(node.id, depth + 1);

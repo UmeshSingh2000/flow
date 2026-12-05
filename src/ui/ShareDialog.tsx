@@ -1,3 +1,4 @@
+import { useFlowStore } from '../state/store';
 import { useEffect, useRef, useState } from 'react';
 import { useShareStore } from '../state/shareStore';
 import { useActiveProject } from '../state/store';
@@ -20,6 +21,7 @@ export function ShareDialog() {
   const supported = useShareStore((state) => state.supported);
   const phase = useShareStore((state) => state.phase);
   const share = useShareStore((state) => state.share);
+  const comments = useShareStore((state) => state.comments);
   const error = useShareStore((state) => state.error);
   const closeDialog = useShareStore((state) => state.closeDialog);
   const clearError = useShareStore((state) => state.clearError);
@@ -139,7 +141,7 @@ export function ShareDialog() {
                 />
               </label>
               <ul className="share-points">
-                <li>The viewer is read-only. There is no edit or delete endpoint.</li>
+                <li>Guests can read the project and send node comments. Comments stay in this Flow window until it closes.</li>
                 <li>Your project data stays on this computer until you stop sharing.</li>
                 <li>
                   The share ends when you stop it, switch projects, close VS Code, or
@@ -217,6 +219,23 @@ export function ShareDialog() {
             </>
           )}
 
+          {comments.length > 0 && (
+            <section className="share-comments">
+              <h3>Guest comments</h3>
+              {comments.map(comment => {
+                const node = project?.nodes.find(item => item.id === comment.nodeId);
+                return <article key={comment.id}>
+                  <strong>{comment.author}</strong>
+                  <span> · {new Date(comment.createdAt).toLocaleString()}</span>
+                  {node ? <button className="markdown-edit-btn" onClick={() => {
+                    closeDialog();
+                    useFlowStore.getState().openInCanvas(node.id);
+                  }}>{node.title}</button> : <span> · Node no longer available</span>}
+                  <p>{comment.text}</p>
+                </article>;
+              })}
+            </section>
+          )}
           {error && (
             <p className="share-error" role="alert">
               {error}

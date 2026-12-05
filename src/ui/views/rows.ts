@@ -1,7 +1,9 @@
+import { matchNode, matchSnippet } from '../../core/projectSearch';
 import type { FlowNode, Project } from '../../core/types';
 
 export interface NodeRow {
   node: FlowNode;
+  snippet?: string;
   parent: FlowNode | null;
   children: number;
   connections: number;
@@ -65,12 +67,10 @@ export function buildRows(project: Project): NodeRow[] {
   return rows;
 }
 
-export function matchesSearch(node: FlowNode, query: string): boolean {
-  const needle = query.trim().toLowerCase();
-  if (!needle) return true;
-  return (
-    node.title.toLowerCase().includes(needle) ||
-    node.description.toLowerCase().includes(needle) ||
-    node.markdown.toLowerCase().includes(needle)
-  );
+export function searchRows(rows: NodeRow[], query: string): NodeRow[] {
+  if (!query.trim()) return rows;
+  return rows.flatMap(row => {
+    const match = matchNode(row.node, query);
+    return match ? [{ ...row, snippet: matchSnippet(match) }] : [];
+  });
 }

@@ -1,26 +1,18 @@
+import type { ViewProps } from './ProjectViews';
 import { useMemo } from 'react';
 import { NODE_TYPES, NODE_TYPE_LABELS } from '../../core/types';
-import { useActiveProject, useFlowStore } from '../../state/store';
-import { buildRows, matchesSearch } from './rows';
+import { buildRows, searchRows } from './rows';
 
 /** Nodes grouped into a column per type — handy for spotting gaps at a glance. */
-export function BoardView() {
-  const project = useActiveProject();
-  const search = useFlowStore((state) => state.search);
-  const selectedNodeId = useFlowStore((state) => state.selectedNodeId);
-  const selectNode = useFlowStore((state) => state.selectNode);
-  const openInCanvas = useFlowStore((state) => state.openInCanvas);
+export function BoardView({ project, search, selectedNodeId, selectNode, openInCanvas }: ViewProps) {
 
   const columns = useMemo(() => {
-    if (!project) return [];
-    const rows = buildRows(project).filter((row) => matchesSearch(row.node, search));
+    const rows = searchRows(buildRows(project), search);
     return NODE_TYPES.map((type) => ({
       type,
       rows: rows.filter((row) => row.node.type === type),
     })).filter((column) => column.rows.length > 0);
   }, [project, search]);
-
-  if (!project) return null;
 
   return (
     <div className="board">
@@ -42,6 +34,7 @@ export function BoardView() {
                 title="Double-click to open on the canvas"
               >
                 <span className="board-card-title">{row.node.title}</span>
+                {row.snippet && <small className="search-snippet">{row.snippet}</small>}
                 {row.node.description && (
                   <span className="board-card-description">{row.node.description}</span>
                 )}

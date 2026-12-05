@@ -1,3 +1,4 @@
+import { matchNode, matchSnippet } from '../core/projectSearch';
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 import { canConnect, getNode, getRootNode } from '../core/graph';
@@ -634,7 +635,7 @@ export function CommandPalette() {
     id: `node-${node.id}`,
     group,
     title: node.title,
-    hint: project ? nodePath(project, node) || 'Project root' : '',
+    hint: matchSnippet(matchNode(node, needle)) ?? (project ? nodePath(project, node) || 'Project root' : ''),
     meta: NODE_TYPE_LABELS[node.type],
     node,
     run,
@@ -651,7 +652,7 @@ export function CommandPalette() {
       // A query doubles as node search: matches jump straight to the canvas.
       const nodeMatches = rows
         .filter(({ node }) =>
-          matches([node.title, node.description, NODE_TYPE_LABELS[node.type]], needle),
+          matchNode(node, needle),
         )
         .slice(0, 6)
         .map(({ node }) =>
@@ -669,7 +670,7 @@ export function CommandPalette() {
       .filter(
         ({ node }) =>
           !needle ||
-          matches([node.title, node.description, NODE_TYPE_LABELS[node.type]], needle),
+          matchNode(node, needle),
       )
       .filter(({ node }) => {
         if (pick.purpose !== 'connect-target' || !pick.sourceId || !project) return true;

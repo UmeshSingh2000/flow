@@ -213,6 +213,34 @@ test('installs the Claude skill and command, with overwrite protection', () => {
   assert.equal(forced.ok, true);
 });
 
+test('installs the Codex prompt, with overwrite protection', () => {
+  const codexHome = tempDir('flow-inst-codex-');
+  const first = installer.installCodexIntegration({ codexHome });
+  assert.equal(first.ok, true);
+
+  const prompt = path.join(codexHome, 'prompts', 'flow-help.md');
+  assert.match(fs.readFileSync(prompt, 'utf8'), /flow help/);
+  assert.doesNotMatch(fs.readFileSync(prompt, 'utf8'), /^---/);
+
+  const blocked = installer.installCodexIntegration({ codexHome });
+  assert.equal(blocked.ok, false);
+  assert.equal(blocked.conflict, true);
+
+  const forced = installer.installCodexIntegration({ codexHome, force: true });
+  assert.equal(forced.ok, true);
+});
+
+test('codexHome honors CODEX_HOME and defaults to ~/.codex', () => {
+  assert.equal(
+    installer.codexHome({ CODEX_HOME: '/tmp/custom-codex' }, 'linux', '/home/u'),
+    '/tmp/custom-codex',
+  );
+  assert.equal(
+    installer.codexHome({}, 'linux', '/home/u'),
+    path.posix.join('/home/u', '.codex'),
+  );
+});
+
 test('mcp command uses the shim when its directory is on PATH', () => {
   const appData = tempDir('flow-inst-mcp-');
   const shimDir = '/opt/flow/bin';
@@ -233,5 +261,25 @@ test('mcp command uses the shim when its directory is on PATH', () => {
       installDir: shimDir,
     }),
     /node .*flow\.mjs['"]? mcp/,
+  );
+  assert.equal(
+    installer.mcpCommandFor({
+      agent: 'codex',
+      appDataDir: appData,
+      env: { PATH: `${shimDir}${path.delimiter}/usr/bin` },
+      platform: 'linux',
+      installDir: shimDir,
+    }),
+    'codex mcp add flow -- flow mcp',
+  );
+  assert.match(
+    installer.mcpCommandFor({
+      agent: 'codex',
+      appDataDir: appData,
+      env: { PATH: '/usr/bin' },
+      platform: 'linux',
+      installDir: shimDir,
+    }),
+    /codex mcp add flow -- node .*flow\.mjs mcp/,
   );
 });

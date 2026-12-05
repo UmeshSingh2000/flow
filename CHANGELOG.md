@@ -7,7 +7,38 @@ extension build.
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- **Flow: Set Up Everything** now asks which assistants to connect and supports
+  Codex CLI alongside Claude Code. Codex setup writes the `/flow-help` prompt to
+  the Codex configuration and registers the Flow MCP server with `codex mcp add`.
+  **Flow: Clean** removes the Codex registration and prompt too.
+- GitHub Copilot CLI support in the same setup flow: it registers the Flow MCP
+  server with `copilot mcp add` (stored in `~/.copilot/mcp-config.json`) and
+  **Flow: Clean** removes it again.
+
+### Changed
+
+- The setup command is renamed from "Flow: Set Up Everything (CLI + Claude)" to
+  "Flow: Set Up Everything" because it is no longer Claude-specific.
+
+## [0.4.5] — 2026-12-05
+
+- Share viewers can send comments on nodes. The owner receives a notification and can open Sharing to read comments and navigate to the node. Comments remain available while the owner’s Flow window is open.
+
+## [0.4.4] — 2026-12-05
+
+- Project search now finds text in Markdown, detail fields and linked file paths alongside node names and IDs. The sidebar and Reader share a query across views, including in read-only shares. Result snippets show where a term matched, and Reader scrolls to matching rendered text.
+
+## [0.4.3] — 2026-12-05
+
+- The read-only share page now shows its five view tabs on a dedicated row beneath the project title. On narrow screens, the **Structure** button opens the project tree.
+
+## [0.4.2] — 2026-12-05
+
+- **Flow: Clean** uninstalls the VS Code extension and removes its CLI, Claude skill, help command and user-level MCP registration. The warning lets you keep or delete Flow data and optionally back it up before either action.
+- LAN guests can switch among Canvas, Table, Board, Docs and Reader while the host edits the shared project. All five guest views are read-only.
+- Guests on a read-only LAN share can expand a node’s Markdown, copy its original source and press Escape to return to the selected node. Copying on plain HTTP uses a browser clipboard fallback and reports success or failure.
 
 ## [0.4.1] — 2026-12-01
 

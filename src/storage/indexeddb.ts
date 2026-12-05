@@ -45,7 +45,11 @@ export function openFlowDatabase(): Promise<IDBDatabase> {
         database.createObjectStore(META_STORE);
       }
     };
-    request.onsuccess = () => resolve(request.result);
+    request.onsuccess = () => {
+      const database = request.result;
+      database.onversionchange = () => database.close();
+      resolve(database);
+    };
     request.onerror = () =>
       reject(request.error ?? new Error('Could not open the local Flow database.'));
     request.onblocked = () =>
@@ -101,4 +105,29 @@ export class IndexedDbStorage implements StorageAdapter {
     else store.put(projectId, ACTIVE_PROJECT_KEY);
     await transactionDone(transaction);
   }
+}
+
+// Queue behind any outstanding saves. Read all persisted projects, including
+// projects written in another window since this webview loaded.
+export async function readProjectsForCleanup(): Promise<Project[]> {
+  const database = await openFlowDatabase();
+  try {
+    const transaction = database.transaction(PROJECTS_STORE, 'readonly');
+    const [projects] = await Promise.all([
+      requestToPromise<Project[]>(transaction.objectStore(PROJECTS_STORE).getAll()),
+      transactionDone(transaction),
+    ]);
+    return projects;
+  } finally {
+    database.close();
+  }
+}
+
+export function deleteFlowDatabase(): Promise<void> {
+  const request = indexedDB.deleteDatabase(DB_NAME);
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve();
+    request.onerror = () => reject(request.error ?? new Error('Could not delete the Flow database.'));
+    request.onblocked = () => reject(new Error('Database deletion is waiting for another Flow window to close.'));
+  });
 }

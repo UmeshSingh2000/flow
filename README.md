@@ -71,9 +71,10 @@ remembers that choice in extension state.
 - Release notes live in [`CHANGELOG.md`](./CHANGELOG.md) at the repository root.
   `vsce` packages it into every build, and **Flow: Show Changelog** opens it
   inside VS Code. Update the changelog when you cut a release.
-- The terminal CLI and Claude integration are installed from inside the extension
-  with **Flow: Set Up Everything (CLI + Claude)**, so users do not need to clone
-  this repository. The individual installer commands remain available.
+- The terminal CLI and the assistant integrations (Claude Code, Codex CLI,
+  GitHub Copilot CLI) are installed from inside the extension with
+  **Flow: Set Up Everything**, so users do not need to clone this repository.
+  The individual installer commands remain available.
 
 ### Quick Access from the editor
 
@@ -175,32 +176,41 @@ extension host includes the command channel.
 
 The MCP registration points at the stable CLI copy in Flow's app-data directory, not
 at the extension bundle. When a new extension version activates, the host refreshes
-that copy automatically — users never re-run `claude mcp add` after an update. Flow
-shows a notice at the bottom of the sidebar when the tools changed; the only manual
-step is restarting Claude Code, because an already-running MCP session keeps the old
-code in memory. The notice lists the new version and can be dismissed.
+that copy automatically — users never re-run `claude mcp add` (or the Codex /
+Copilot equivalent) after an update. Flow shows a notice at the bottom of the
+sidebar when the tools changed; the only manual step is restarting the assistant
+(Claude Code, Codex CLI, Copilot CLI, or Copilot Chat), because an
+already-running MCP session keeps the old code in memory. The notice lists the
+new version and can be dismissed.
 
 ### One-click setup
 
 After installing the extension, open the Command Palette and run
-**Flow: Set Up Everything (CLI + Claude)**. It:
+**Flow: Set Up Everything**. It:
 
-1. installs the `flow` launcher and reports Node.js / `PATH` requirements;
-2. installs the Claude skill and `/flow-help` command;
-3. registers the MCP server with the official
-   `claude mcp add --scope user` command when the Claude Code CLI is available;
-4. opens Flow and links the current workspace.
+1. asks which assistants to connect; Claude Code, Codex CLI, and the GitHub
+   Copilot CLI are listed and pre-selected, and you can pick any combination;
+2. installs the `flow` launcher and reports Node.js / `PATH` requirements;
+3. installs each selected assistant's integration files — the Claude skill and
+   `/flow-help` command in `~/.claude`, or the `/flow-help` prompt in
+   `~/.codex` (the Copilot CLI has no integration files; its integration is the
+   MCP registration below);
+4. registers the MCP server with the official `claude mcp add --scope user`,
+   `codex mcp add`, or `copilot mcp add` command when that assistant's CLI is
+   available;
+5. opens Flow and links the current workspace.
 
 The first time you run **Flow: Open** in a workspace, Flow offers this setup once.
 It never writes to the repository. It writes only to Flow's app-data directory,
-`~/.claude`, and the terminal launcher, and it runs only the fixed
-`claude mcp list` / `claude mcp add` commands. The extension itself must be
-installed first (Marketplace or `.vsix`); that step cannot be automated from
-inside the extension.
+`~/.claude` / `~/.codex` / `~/.copilot`, and the terminal launcher, and it runs
+only the fixed `claude mcp list` / `claude mcp add`, `codex mcp get` /
+`codex mcp add`, and `copilot mcp get` / `copilot mcp add` commands. The
+extension itself must be installed first (Marketplace or `.vsix`); that step
+cannot be automated from inside the extension.
 
-If a different `flow` command or a non-Flow Claude skill already exists, setup
-skips that piece and reports it instead of overwriting. If Claude Code is not on
-`PATH`, it shows and copies the registration command.
+If a different `flow` command or non-Flow assistant files already exist, setup
+skips that piece and reports it instead of overwriting. If an assistant CLI is
+not on `PATH`, it shows and copies the registration command.
 
 ### Install the CLI manually
 
@@ -277,7 +287,7 @@ normal import flow.
 Operations: `upsert-node`, `update-node`, `reparent-node`, `connect`. There is no
 delete operation. `parent` accepts an external key, a node id, or `@root`.
 
-### Claude Code / MCP
+### Assistant integrations (MCP)
 
 The [Claude Code setup guide](https://flow-blush-two.vercel.app/docs/#claude) includes a first-run prompt and troubleshooting steps.
 
@@ -332,6 +342,22 @@ linked workspace, so Markdown cannot open files outside it.
 Restart Claude Code after registration. Run `/mcp` to confirm the `flow` server
 is connected and `/flow-help` to list the terminal commands.
 
+#### Other assistants
+
+The same server works with any MCP client. The one-click setup registers it
+automatically; to register manually:
+
+```bash
+codex mcp add flow -- flow mcp        # Codex CLI (~/.codex/config.toml)
+copilot mcp add flow -- flow mcp      # GitHub Copilot CLI (~/.copilot/mcp-config.json)
+code --add-mcp '{"name":"flow","command":"flow","args":["mcp"]}'   # Copilot Chat in VS Code (user mcp.json)
+```
+
+Restart the assistant afterwards and confirm the connection (`codex mcp list`,
+`copilot mcp list`, or **MCP: List Servers** in VS Code). The Codex integration
+also writes a `/flow-help` prompt via **Flow: Set Up Everything**; the Copilot
+CLI and Copilot Chat integrations are registration only.
+
 ### Safety
 
 - The command channel is a Unix socket or Windows named pipe inside Flow's app-data
@@ -363,7 +389,7 @@ If Testing times out after an update, run **Developer: Reload Window** and reope
 | Area | Features |
 |---|---|
 | Projects | Create, rename, switch, and delete projects; project deletion requires confirmation. Each project has a protected root node and optional description. |
-| Nodes and hierarchy | Create nodes at the root or as children, edit their title/type/description, drag them on the canvas, duplicate them, and re-parent them. Every node shows its stable ID on the card and in Properties; click or copy it to use with the CLI/MCP. Nest to any depth; the tree supports expand/collapse and search by title, description, or node ID. Deletion explains descendant handling and requires confirmation; deleted nodes, connections, and projects can be undone for 10 seconds from the toast. |
+| Nodes and hierarchy | Create nodes at the root or as children, edit their title/type/description, drag them on the canvas, duplicate them, and re-parent them. Every node shows its stable ID on the card and in Properties; click or copy it to use with the CLI/MCP. Nest to any depth; the tree supports expand/collapse and project search. Deletion explains descendant handling and requires confirmation; deleted nodes, connections, and projects can be undone for 10 seconds from the toast. |
 | Documentation | Eight structured fields (purpose, inputs, outputs, preconditions, behavior, success/failure result, notes), a description, and per-node Markdown with a rendered preview and full-screen Write/Preview editor. Code fences annotated with a repository file and line range become links that open the file in VS Code and select those lines. |
 | Testing (VS Code) | Create local cases, filter by title, key or status, and compare expected and actual results across Android test runs. |
 | Images | Attach up to six images to a node through the properties panel or by dropping files on a node. Dropping onto empty canvas creates a node named after the image. Cards show thumbnails; select one to open the full-screen viewer. |
@@ -383,6 +409,12 @@ Keyboard: `Delete`/`Backspace` deletes the selected connection or asks to confir
 selected-node deletion. `Escape` clears selection and closes dialogs. The command
 palette is available with `Ctrl+K` or `⌘K`.
 
+## Search a project
+
+Type a term such as `retryPayment` or `src/payments.ts` in **Search this project**. Flow searches the current map’s titles, node IDs, external keys, types, descriptions, Markdown, detail fields and linked source paths. Results include a snippet for matches outside the title. Searching a path uses the saved link and does not read the source file.
+
+The sidebar and Reader share the same query. Switch to Table, Board or Docs to see the matching nodes in that view. Reader scrolls to the first matching passage when the text appears in the rendered Markdown. Clear the search to see the whole project again. Read-only guests have the same search, and the editor command palette uses the same matching rules for node results.
+
 ## Read-only local-network sharing
 
 LAN sharing is available only in the VS Code extension, whose extension host can accept
@@ -395,9 +427,11 @@ web app alone cannot host a share.
 4. Give the guest the link and password. They open the link in a browser on the same
    network and enter the password.
 
-Guests can pan and zoom, select nodes and connections, read documentation and Markdown,
-and open images. They cannot edit, delete, connect, or import. The server exposes only
-`GET` and `HEAD` routes. The guest view refreshes automatically, generally within five
+Guests can switch between **Canvas**, **Table**, **Board**, **Docs**, and **Reader** independently of the host. All five show the same live, read-only project. In Canvas, guests can pan and zoom, select nodes and connections, read documentation and Markdown,
+and open images. In a node’s **Markdown** section, choose **Expand** for a larger
+preview. **Copy source** copies the original Markdown, including headings and code
+fences. Press **Escape** to close the preview and keep the node selected. The server exposes only
+a password-protected comment endpoint. Select a node and choose **Comment on node** to send feedback to the owner. Open **Sharing** to read comments and navigate to their nodes. Comments stay in the owner’s Flow window until it closes and are not part of backups. The guest view refreshes automatically, generally within five
 seconds. A **Sharing** indicator in the canvas header reopens the share controls.
 
 The share stops when it is stopped manually, the shared project is switched or deleted,
@@ -410,6 +444,12 @@ prevent guests from reaching the host. For a local test, open the generated link
 browser on the same machine; if the selected LAN address is unreachable (for example,
 with a VPN or multiple adapters), try replacing its host with `127.0.0.1`, keeping the
 port and `/s/<id>` path.
+
+## Clean and uninstall Flow
+
+Run **Flow: Clean** from the VS Code Command Palette. Close other Flow windows first. The warning offers **Keep Data** and **Delete Data**, each with a backup option. Canceling the warning or the backup folder picker leaves the installation in place.
+
+Cleanup removes the extension, its terminal CLI, and its user-level assistant integrations: the Claude MCP server, skill and help command, the Codex MCP registration and `/flow-help` prompt, and the Copilot MCP registration. **Keep Data** preserves the editor’s project database and Flow’s workspace links, documentation history, test cases and saved backups. **Delete Data** removes them. A requested backup is written first to a new folder in the location you choose. Import its `projects.flow.json` in Flow to restore projects. The folder also contains the workspace links, history, test cases and saved backups that existed at cleanup. These files are separate from the project JSON. If the backup fails, cleanup stops before removal.
 
 ## Data and backups
 
@@ -498,8 +538,9 @@ extension host separately runs the LAN share server and the command channel.
 - There is no file-hash manifest yet, so an agent should use `flow list` / `flow get`
   to scope updates instead of trusting every node to be current.
 - The terminal CLI and MCP server require Node.js 20 or newer on `PATH`.
-- One-click setup can register MCP automatically only when the `claude` CLI is on
-  the extension host's `PATH`; otherwise it shows the command to copy.
+- One-click setup can register MCP automatically only when the matching
+  assistant CLI (`claude`, `codex`, or `copilot`) is on the extension host's
+  `PATH`; otherwise it shows the command to copy.
 - PATH changes take effect in a new terminal, not one that is already open.
 - Docs are stored per VS Code profile and machine. Move them with export/import;
   project links do not transfer.
